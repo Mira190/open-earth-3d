@@ -12,6 +12,7 @@ permissions:
   contents: write
   pages: write
   id-token: write
+  actions: write   # (to remove the published package: the last step)
 
 concurrency:
   group: pages
@@ -50,3 +51,15 @@ jobs:
           tag="v${{ steps.version.outputs.version }}"
           git tag "$tag" "$GITHUB_SHA"
           git push origin "$tag"
+
+      # Once the site is live the package is read by no one, and at about 600 MB it filled the
+      # account's artifact storage, which every repository's CI uploads share.
+      - name: Remove the published package
+        if: always() && steps.deployment.outcome == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.name == "github-pages") | .id' |
+            while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"; done
