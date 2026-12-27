@@ -1076,7 +1076,8 @@ A phone's pictures are encoded as ASTC before the GPU sees them (below). A deskt
 the map opens as it did, and once the game is in play `OETex.late` (`web/tex.js`) encodes each large opaque picture as
 BC7 in the Worker (`web/bc7.js`), one at a time, and swaps it between two frames. A picture stays as it is when it has
 any alpha, is under 512 x 512, has a side that is not a multiple of four (Direct3D refuses it), or comes out under 42 dB.
-`?tex=raw` turns it off.
+`?tex=raw` turns it off. A software renderer gets none: it unpacks the block at every sample, and drew the same views in
+6.8 s for 1.4 (`?tex=blocks` asks for them all the same, for the check).
 
 | | Textures before | Textures now | Pictures swapped | The worst picture | The same frame, three views | In the Worker (this machine) |
 |---|---|---|---|---|---|---|

@@ -28,7 +28,7 @@ const MIN = +(process.env.MIN_DB || 45);
   const p = await ctx.newPage(), errors = [];
   p.on('pageerror', e => errors.push(String(e).slice(0, 200)));
   p.on('console', m => { if (process.env.LOG && /^late:/.test(m.text())) console.log(((Date.now() - t00) / 1000).toFixed(0) + ' s', m.text()); if (/^tex:|GL_INVALID|WebGL: INVALID/.test(m.text())) errors.push(m.text().slice(0, 200)); });
-  await p.goto(`http://localhost:${process.env.PORT || 8800}/#play-${city}`, { waitUntil: 'domcontentloaded', timeout: 120000 });
+  await p.goto(`http://localhost:${process.env.PORT || 8800}/?tex=blocks#play-${city}`, { waitUntil: 'domcontentloaded', timeout: 120000 });
   await p.waitForFunction(() => window.__game && document.querySelector('#g-loader').hidden, null, { timeout: 400000, polling: 500 });
   const r = await p.evaluate(async () => {
     const g = window.__game, pack = g.Wd.packLate, R = g.atmos.composer.renderer, sum = () => [...window.__tex.values()].reduce((s, x) => s + x, 0) / 1048576;
@@ -51,13 +51,14 @@ const MIN = +(process.env.MIN_DB || 45);
       const px = new Uint8Array(W * H * 4); R.readRenderTargetPixels(RT, 0, 0, W, H, px); R.setRenderTarget(null); return px;
     });
     console.log('late: loaded and held');
-    const mb0 = sum(), A0 = shoot(), A = shoot(), t0 = performance.now();
+    const mb0 = sum(), A0 = shoot(), t1 = performance.now(), A = shoot(), msA = performance.now() - t1, t0 = performance.now();
     console.log('late: drawn with the pixels');
     window.requestAnimationFrame = f => setTimeout(() => f(performance.now()), 0);
     await pack();
-    const secs = (performance.now() - t0) / 1000, mb1 = sum(); console.log('late: packed'); const B = shoot();
+    const secs = (performance.now() - t0) / 1000, mb1 = sum(); console.log('late: packed'); shoot(); const t2 = performance.now(), B = shoot(), msB = performance.now() - t2;
     const db = (x, y) => { let e = 0, m = 0; for (let i = 0; i < x.length; i++) { const d = Math.abs(x[i] - y[i]); e += d * d; if (d > m) m = d; } return [e ? +(10 * Math.log10(65025 / (e / x.length))).toFixed(1) : 99, m]; };
     const img = px => { const c = document.createElement('canvas'); c.width = W; c.height = H; const q = c.getContext('2d'), im = q.createImageData(W, H); for (let y = 0; y < H; y++) im.data.set(px.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4); for (let i = 3; i < im.data.length; i += 4) im.data[i] = 255; q.putImageData(im, 0, 0); return c.toDataURL('image/png'); };
+    console.log(`late: the three views drawn in ${msA.toFixed(0)} ms with the pixels, ${msB.toFixed(0)} with the blocks (a software renderer's time)`);
     return { mb0, mb1, secs, gl: gl.getError(), noise: A0.map((x, i) => db(x, A[i])), pairs: A.map((x, i) => db(x, B[i])), shots: A.map((x, i) => [img(x), img(B[i])]), stats: { packed: OETex.stats.packed, kept: OETex.stats.kept, worst: OETex.stats.worst, log: OETex.stats.log } };
   });
   if (process.env.SHOTS) { fs.mkdirSync(process.env.SHOTS, { recursive: true }); r.shots.forEach((q, i) => q.forEach((u, k) => fs.writeFileSync(`${process.env.SHOTS}/${city}-${i}-${k ? 'blocks' : 'pixels'}.png`, Buffer.from(u.split(',')[1], 'base64')))); }

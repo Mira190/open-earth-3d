@@ -128,13 +128,15 @@
   // held back: the pictures go to the GPU as pixels and the map opens as it did. Then, one at a time in the Worker, each
   // large opaque one is encoded as BC7 (bc7.js), and its blocks take the pixels' place between two frames: a quarter of
   // the memory, and of what the GPU reads to sample it. Under LATE_FLOOR dB, with any alpha, or of a size not a
-  // multiple of four (Direct3D takes no other), a picture stays as it is. ?tex=raw: none.
+  // multiple of four (Direct3D takes no other), a picture stays as it is. ?tex=raw: none; and none on a software renderer,
+  // which unpacks the block again at every sample, unless asked (?tex=blocks: tools/tex_late.js).
   // canvases: textures drawn on a canvas that is finished with, only their colour read (the roofs' photograph: clear where
   // no tile lies); the canvas goes once its blocks are in
   const LATE_FLOOR = 42, LATE_TEXELS = 512 * 512, seen = new WeakSet();
   let lateRun = Promise.resolve();
   function late(renderer, root, canvases = [], alive = () => true) {
-    if (stats.on || new URLSearchParams(location.search).get('tex') === 'raw' || !renderer.extensions.has('EXT_texture_compression_bptc')
+    const ask = new URLSearchParams(location.search).get('tex');
+    if (stats.on || ask === 'raw' || (ask !== 'blocks' && window.OEQuality && OEQuality.probe().software) || !renderer.extensions.has('EXT_texture_compression_bptc')
       || typeof OffscreenCanvas !== 'function' || typeof createImageBitmap !== 'function' || typeof Worker !== 'function') return lateRun;
     return (lateRun = lateRun.then(async () => {
       if (!alive()) return;
