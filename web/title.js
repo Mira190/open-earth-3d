@@ -1207,6 +1207,7 @@ window.OpenEarthGlobe = async function title(cities, notice, from) {
 
   function api() {
     return {
+      full: earth.full, // the Earth's last picture is in (index.html then fetches the game's scripts)
       stop() {
         running = false;
         cancelAnimationFrame(raf);

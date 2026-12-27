@@ -252,16 +252,18 @@ NODE_PATH=$(npm root -g) node tools/title_film.js opening.mp4 1280x720 24
 ## The data
 
 `pipeline/fetch_earth.py` downloads and bakes every texture into
-`web/assets/earth/`. The first view loads about 6 MB on the high tier, and about
-5 MB on the others, which do without the 8K lights. `poster.jpg`, the still for a
+`web/assets/earth/`. The first view loads about 6 MB on the high tier, about
+5 MB on the medium one, which does without the 8K lights, and 1.8 MB on a phone's, which draws
+2048 px textures and fetches them at that size (`-2k.jpg`). `poster.jpg`, the still for a
 device that cannot draw the Earth, is a frame of the high tier (29 October 2026,
 09:40 UTC, over the South China Sea), fetched only when it is shown.
 
 | File | From | Licence |
 |---|---|---|
 | `day-01.jpg` … `day-12.jpg` | Blue Marble Next Generation with topography and bathymetry, 2004 (NASA Earth Observatory) | Public domain |
-| `day-lo.jpg` | The same, 1024 px, one for every month: the title starts on it and the month's own takes its place when it arrives (`pipeline/fetch_earth.py` `day_lo`; `web/earth.js` `load`: the title waits for 1.8 MB, the other 4.2 MB come in behind the opening) | Public domain |
+| `day-lo.jpg` | The same, 1024 px, one for every month: the title starts on it and the month's own takes its place when it arrives (`pipeline/fetch_earth.py` `day_lo`; `web/earth.js` `load`: the title waits for 1.8 MB, 0.9 on a phone; the rest is asked for once those are in) | Public domain |
 | `surface.jpg`, `lights.jpg` | Black Marble 2016 (NASA Earth Observatory, Suomi NPP VIIRS); Natural Earth land and lakes; GEBCO_08 elevation via Blue Marble | Public domain |
+| `day-*-2k.jpg`, `surface-2k.jpg`, `clouds-2k.jpg` | The same at 2048 x 1024, for a phone's tier (`fetch_earth.py` `halves`; `web/earth.js` `sized`) | Public domain |
 | `clouds.jpg` | Blue Marble cloud composite (NASA Earth Observatory) | Public domain |
 | `milkyway.jpg` | The Milky Way panorama, ESO/S. Brunier | CC BY 4.0 |
 | `stars.json` | Yale Bright Star Catalogue, 5th revised edition | Public domain |

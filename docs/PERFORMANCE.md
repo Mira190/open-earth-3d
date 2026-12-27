@@ -1624,3 +1624,23 @@ that is off returns at once. Under the software renderer the lights' share of a 
 went from 57 ms of 381 to 28 of 349, and stills of the scramble at 19:30 in rain differ by 5 levels in 255 on
 average (`?arealight=ltc` brings three.js's own back). The two LTC tables are no longer bound either, which leaves
 two more of an Apple or a phone GPU's sixteen texture units to a material's own layers. Not measured on a real GPU.
+
+## The first seconds on the title (December 2026)
+
+A visitor from a shared link lands on the title, mostly on a phone, and saw a black page until every script of the
+game was in, then a counter while pictures twice the size a phone draws came down together. Three changes:
+
+- The scripts of the model and the game (68 files, 1.06 MB of the 1.17 compressed) load after the Earth's last
+  picture, or when a city is chosen before that (`index.html` `OEScripts`). A link straight into a city asks for them
+  at once. If one fails twice, the city's loader says so and offers a reload.
+- The title's loading screen is shown by the markup itself, before any of its scripts.
+- A phone fetches the Earth at the 2048 px it draws (`-2k.jpg`), and on every tier the month's day side, the clouds
+  and the 8K lights are asked for only once the pictures the opening waits for are in.
+
+One run each in headless Chromium on a software renderer, a Brotli HTTP/2 server on this machine, the network held to
+the speed given and an empty cache (not a real phone):
+
+| | Loading screen shown | Opening starts | Downloaded by then |
+|---|---|---|---|
+| Phone, 4 Mbit/s, 100 ms | 3.8 s -> 0.3 s | 13.6 s -> 3.7 s | 4.7 -> 1.35 MB |
+| Desktop at the software tier, 20 Mbit/s, 40 ms | 1.3 s -> 0.1 s | 4.3 s -> 2.6 s | 6.5 -> 1.35 MB |

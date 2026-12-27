@@ -65,6 +65,8 @@
 .ts-load i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--tx); transition: width 0.25s linear; }
 .ts-loadline { display: flex; justify-content: space-between; width: 220px; font-size: 9.5px; color: var(--tx2); letter-spacing: 0.16em; }
 .ts-loadfile { font-size: 9.5px; color: var(--tx3); letter-spacing: 0.14em; min-height: 1.4em; }
+/* the page's markup alone, before title.js has set the opening's strengths: the loading screen and nothing else */
+.title-app.boot .ts-stage > :not(.ts-boot) { visibility: hidden; }
 .title-app.started .ts-boot { opacity: 0; pointer-events: none; }
 .title-app.started .ts-boot > div { pointer-events: none; }
 
@@ -516,7 +518,8 @@
   .ts-stage:has(.ts-card.on) .ts-game, .title-app.metro-full .ts-game { display: none; }
   .ts-hero { display: block; margin: 0 20px 10px; }
   .ts-hero[hidden] { display: none; }
-  .ts-hero .ts-go { width: 100%; min-height: 46px; padding: 0 2px 0 0; justify-content: space-between; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .ts-hero .ts-go { display: flex; width: 100%; min-height: 46px; padding: 0 2px 0 0; justify-content: space-between; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .ts-hero .ts-go::before { content: none; } /* (the list's tick, which there would hang off the edge) */
   .ts-hero .ts-go em { padding: 8px 12px 8px 11px; font-size: 10px; }
   .ts-stage:has(.ts-card.on) .ts-hero, .title-app.metro-full .ts-hero { display: none; }
   .ts-card { left: 16px; right: 16px; width: auto; bottom: calc(124px + env(safe-area-inset-bottom, 0px)); padding: 16px 18px; gap: 12px; }
