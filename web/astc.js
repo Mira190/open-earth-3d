@@ -249,11 +249,11 @@
     return { data: out, width: nw, height: nh };
   }
 
-  function mips(rgba, w, h, alpha = false, srgb = true, levels = true) {
-    const out = [];
+  function mips(rgba, w, h, alpha = false, srgb = true, levels = true, enc = encode) {
+    const out = []; // (enc: another format's encoder over the same mipmaps, web/bc7.js)
     let cur = { data: rgba, width: w, height: h };
     for (;;) {
-      out.push({ data: encode(cur.data, cur.width, cur.height, alpha), width: cur.width, height: cur.height });
+      out.push({ data: enc(cur.data, cur.width, cur.height, alpha), width: cur.width, height: cur.height });
       if (!levels || (cur.width === 1 && cur.height === 1)) break;
       cur = half(cur.data, cur.width, cur.height, srgb);
     }

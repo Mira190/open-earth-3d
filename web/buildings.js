@@ -1,6 +1,6 @@
 // Open Earth 3D buildings: the walls, LOD2 roofs, facades and rooftops of a city from
-// buildings.json, as one mesh that the model viewer and the game share (raycasts read its
-// bid attribute), plus instanced rooftop plant.
+// buildings.json, as one mesh that the model viewer and the game share (a raycast's
+// building: buildings-geo.js bidAt), plus instanced rooftop plant.
 //
 // The pipeline writes, per building, a facade style, storey and ground-floor heights and a
 // seed; per solid a roof mesh (pitched roofs) and the street frontages that get shopfronts
@@ -76,13 +76,11 @@ window.OEBuildings = (function () {
     const geometryOf = a => {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(a.position, 3));
-      g.setAttribute('normal', new THREE.BufferAttribute(a.normal, 3, true));
-      g.setAttribute('color', new THREE.BufferAttribute(a.color, 3, true));
+      g.setAttribute('normal', new THREE.BufferAttribute(a.normal, 4, true));
+      g.setAttribute('color', new THREE.BufferAttribute(a.color, 4, true));
       g.setAttribute('fac', new THREE.BufferAttribute(a.fac, 2));
       g.setAttribute('inf', new THREE.BufferAttribute(a.inf, 4));
-      g.setAttribute('ext', new THREE.BufferAttribute(a.ext, 3));
-      g.setAttribute('bid', new THREE.BufferAttribute(a.bid, 1));
-      g.setAttribute('srcCode', new THREE.BufferAttribute(a.srcCode, 1));
+      g.setAttribute('ext', new THREE.BufferAttribute(a.ext, 4));
       g.setIndex(new THREE.BufferAttribute(a.index, 1));
       return g;
     };
@@ -356,10 +354,10 @@ window.OEBuildings = (function () {
     const max = Math.min(4096, renderer.capabilities.maxTextureSize || 4096);
     const k = Math.min(1, max / Math.max(w, h));
     const cv = document.createElement('canvas');
-    cv.width = Math.round(w * k); cv.height = Math.round(h * k);
-    const g = cv.getContext('2d');
+    cv.width = Math.max(4, 4 * Math.round(w * k / 4)); cv.height = Math.max(4, 4 * Math.round(h * k / 4)); // (whole blocks: tex.js late)
+    const g = cv.getContext('2d'), kx = cv.width / w, ky = cv.height / h;
     const dir = `data/${scene.city.id}/`;
-    const draw = (t, im) => { if (im) g.drawImage(im, (t.x0 - fr.x[0]) * k, (fr.y[1] - t.y1) * k, (t.x1 - t.x0) * k, (t.y1 - t.y0) * k); return !!im; };
+    const draw = (t, im) => { if (im) g.drawImage(im, (t.x0 - fr.x[0]) * kx, (fr.y[1] - t.y1) * ky, (t.x1 - t.x0) * kx, (t.y1 - t.y0) * ky); return !!im; };
     let tex = null, stage = Promise.resolve();
     // (a phone, tex.js: each stage's picture in ASTC blocks, a quarter of the GPU's memory, the stage before let go
     // once the next is in; the canvas is read as it stands when the stage's turn comes)
@@ -425,15 +423,18 @@ window.OEBuildings = (function () {
       Object.assign(sh.uniforms, U);
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', `#include <common>
-  attribute vec2 fac; attribute vec4 inf; attribute vec3 ext; attribute float bid; attribute float srcCode;
+  attribute vec2 fac; attribute vec4 inf; attribute vec4 ext;
   uniform vec4 uGrid[16]; uniform vec4 uLook[16]; uniform float uNudge;
   varying vec2 vFac; varying vec4 vInf; varying vec3 vExt; varying float vBid; varying float vSrc;
   varying vec3 vWPos; varying vec3 vWNrm; varying vec4 vGrid; varying vec4 vLook;`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
-  vFac = fac; vInf = vec4(inf.x, inf.y * 0.01, inf.z * 0.01, inf.w / 65535.0);
+  // (what rides in inf.x's upper bits and ext.w: buildings-geo.js, Buf)
+  float infHi = floor(inf.x / 128.0), infLo = inf.x - infHi * 128.0, bidHi = floor(infHi / 8.0);
+  float srcCode = infHi - bidHi * 8.0, bid = ext.w + bidHi * 65536.0;
+  vFac = fac; vInf = vec4(infLo, inf.y * 0.01, inf.z * 0.01, inf.w / 65535.0);
   vExt = vec3(ext.x / 65535.0, ext.y, ext.z); vBid = bid; vSrc = srcCode;
   vColor.rgb *= vColor.rgb; // colours are stored as square roots
-  int styleI = int(mod(inf.x, 16.0) + 0.5);
+  int styleI = int(mod(infLo, 16.0) + 0.5);
   vGrid = uGrid[styleI]; vLook = uLook[styleI];
   vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
   vWNrm = normalize(mat3(modelMatrix) * objectNormal);`)

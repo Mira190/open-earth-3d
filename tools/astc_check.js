@@ -1,13 +1,13 @@
-// The device-side ASTC encoder (web/astc.js, issue 443) against a real decoder: each picture is encoded in the
+// The device-side encoders (web/astc.js, issue 443; FMT=bc7: web/bc7.js, a desktop's) against a real decoder: each picture is encoded in the
 // page, handed to WebGL as COMPRESSED_RGBA_ASTC_4x4 (SwiftShader decodes ASTC; Mesa's llvmpipe does not offer it),
 // drawn texel for texel into a framebuffer and read back, and compared with the picture it was made from. A block
 // laid out wrongly decodes to magenta or to noise, far below the floor; the figures are the quality a phone gets.
 //   python3 -m http.server 8800 --directory web &
-//   node tools/astc_check.js [pictures under web/...]      # exits 1 under the floor (MIN_DB, default 30), on a GL error,
+//   node tools/astc_check.js [pictures under web/...]      # exits 1 under the floor (MIN_DB, default 30; BC7 36: web/tex.js keeps one under 42 as pixels), on a GL error,
 //                                                          # or where the encoder's own count of its error is off
 const { chromium } = require('playwright');
 const pics = process.argv.slice(2).length ? process.argv.slice(2) : ['data/shibuya/ground_2_1.jpg', 'data/shibuya/atlas.webp', 'data/shibuya/scramble.webp', 'data/tokyo/tks_signs.webp', 'data/sydney/ground_1_2.jpg', 'data/shibuya/far.jpg', 'assets/trees/trees_far.glb#0', 'assets/people/R_Female_Adult_14.glb#1', 'assets/people/H_Surveyor_M.glb#3'];
-const MIN = +(process.env.MIN_DB || 30);
+const BC7 = process.env.FMT === 'bc7', MIN = +(process.env.MIN_DB || (BC7 ? 36 : 30));
 (async () => {
   const b = await chromium.launch({ args: ['--ignore-gpu-blocklist', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const p = await b.newPage();
@@ -15,9 +15,10 @@ const MIN = +(process.env.MIN_DB || 30);
   await p.goto(`http://localhost:${process.env.PORT || 8800}/data/life.json`);
   await p.setContent('<!doctype html><canvas id=c></canvas>');
   await p.addScriptTag({ url: `http://localhost:${process.env.PORT || 8800}/astc.js` });
+  if (BC7) await p.addScriptTag({ url: `http://localhost:${process.env.PORT || 8800}/bc7.js` });
   let bad = 0;
   for (const pic of pics) {
-    const r = await p.evaluate(async ([url, force]) => {
+    const r = await p.evaluate(async ([url, bc7]) => {
       // (a picture inside a model: assets/trees/trees_far.glb#0 is the first image of that GLB)
       let blob;
       if (/\.glb#\d+$/.test(url)) {
@@ -26,23 +27,25 @@ const MIN = +(process.env.MIN_DB || 30);
         blob = new Blob([new Uint8Array(buf, 20 + jl + 8 + (bv.byteOffset || 0), bv.byteLength)], { type: im.mimeType });
       } else blob = await (await fetch(url)).blob();
       const img = await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-      const w = Math.min(1024, img.width), h = Math.min(1024, img.height), cv = new OffscreenCanvas(w, h), g = cv.getContext('2d', { willReadFrequently: true });
+      const w = Math.min(1024, img.width) & ~3, h = Math.min(1024, img.height) & ~3, cv = new OffscreenCanvas(w, h), g = cv.getContext('2d', { willReadFrequently: true });
       g.drawImage(img, 0, 0, w, h);
       const src = g.getImageData(0, 0, w, h).data;
-      const gl = document.getElementById('c').getContext('webgl2'), ext = gl.getExtension('WEBGL_compressed_texture_astc');
-      if (!ext) return { error: 'no ASTC here' };
+      const gl = document.getElementById('c').getContext('webgl2'), ext = gl.getExtension(bc7 ? 'EXT_texture_compression_bptc' : 'WEBGL_compressed_texture_astc');
+      if (!ext) return { error: `no ${bc7 ? 'BC7' : 'ASTC'} here` };
+      const FORMAT = bc7 ? ext.COMPRESSED_RGBA_BPTC_UNORM_EXT : ext.COMPRESSED_RGBA_ASTC_4x4_KHR, ST = bc7 ? OEBc7.stats : OEAstc.stats;
       const out = {};
-      for (const mode of ['opaque', 'alpha']) {
+      for (const mode of bc7 ? ['opaque'] : ['opaque', 'alpha']) { // (a desktop's cut-outs stay pixels: web/astc-worker.js)
         const px = src.slice();
         if (mode === 'opaque') for (let i = 3; i < px.length; i += 4) px[i] = 255;
         else if (OEAstc.opaque(px)) for (let i = 0; i < px.length; i += 4) px[i + 3] = Math.max(0, Math.min(255, ((px[i] + px[i + 1] + px[i + 2]) / 3 - 96) * 9)); // (a cut-out made of an opaque picture: its darks cut away, a soft edge between)
-        OEAstc.stats.reset();
-        OEAstc.encode(px, w, h, mode === 'alpha');
-        const own = +OEAstc.stats.db().toFixed(1); // (the encoder's own account of the top level, which astc-worker.js goes by)
-        const t0 = performance.now(), levels = OEAstc.mips(px, w, h, mode === 'alpha', true), ms = performance.now() - t0;
+        const enc = bc7 ? OEBc7.encode : OEAstc.encode;
+        ST.reset();
+        enc(px, w, h, mode === 'alpha');
+        const own = +ST.db().toFixed(1); // (the encoder's own account of the top level, which astc-worker.js goes by)
+        const t0 = performance.now(), levels = OEAstc.mips(px, w, h, mode === 'alpha', true, true, enc), ms = performance.now() - t0;
         const tex = gl.createTexture();
         gl.bindTexture(gl.TEXTURE_2D, tex);
-        levels.forEach((l, i) => gl.compressedTexImage2D(gl.TEXTURE_2D, i, ext.COMPRESSED_RGBA_ASTC_4x4_KHR, l.width, l.height, 0, l.data));
+        levels.forEach((l, i) => gl.compressedTexImage2D(gl.TEXTURE_2D, i, FORMAT, l.width, l.height, 0, l.data));
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
         const fb = gl.createFramebuffer(), rt = gl.createTexture();
         gl.bindTexture(gl.TEXTURE_2D, rt); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
@@ -75,7 +78,7 @@ const MIN = +(process.env.MIN_DB || 30);
         gl.deleteTexture(tex); gl.deleteTexture(rt); gl.deleteFramebuffer(fb);
       }
       return { w, h, out };
-    }, [`http://localhost:${process.env.PORT || 8800}/${pic}`]).catch(e => ({ error: String(e).slice(0, 300) }));
+    }, [`http://localhost:${process.env.PORT || 8800}/${pic}`, BC7]).catch(e => ({ error: String(e).slice(0, 300) }));
     if (r.error) { console.log(`FAIL ${pic}: ${r.error}`); bad++; continue; }
     for (const [mode, o] of Object.entries(r.out)) {
       const ok = o.db >= MIN && !o.err && !o.magenta && Math.abs(o.own - o.db) < 1 && (o.alphaDb === undefined || o.alphaDb >= 20);

@@ -675,7 +675,7 @@ window.OpenEarthCity = async function main(cityId) {
     }
     const hit = ray.intersectObject(buildings)[0];
     if (!hit) { closeInspector(); return; }
-    inspect(bGeo.attributes.bid.getX(hit.face.a));
+    inspect(OEBuildingsGeo.bidAt(bGeo, hit.face.a));
   });
   const SRC_LABEL = { mapped: 'Surveyed height (OpenStreetMap)', survey: 'Surveyed top level (the mapping agency\'s building record)',
     plateau: 'Measured height (Project PLATEAU, airborne survey)', plateau_lod1: 'Block height from Project PLATEAU (LOD1 model, no survey record)',
@@ -1021,6 +1021,7 @@ window.OpenEarthCity = async function main(cityId) {
     .then(() => OEWorld.uploadBuffers && OEWorld.uploadBuffers(renderer, world, camera, { target: post ? post.renderTarget1 : null })); // (then its vertex buffers, in slices)
   Promise.all([OEPlate.finish($('#loader')), warm.then(() => drawn)]).then(([flew]) => {
     $('#loader').classList.add('out');
+    setTimeout(() => { if (running) Wd.packLate(); }, 4000); // (the large pictures into blocks, behind the view: tex.js late)
     setTimeout(() => { $('#loader').hidden = true; OEPlate.stop($('#loader')); if (Wd.trees && Wd.trees.loadNear) Wd.trees.loadNear(); }, reduced ? 0 : 700); // (and then the near trees: the mid ones stand in, issue 335)
     playIntro(flew);
   });

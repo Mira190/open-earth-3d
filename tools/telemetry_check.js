@@ -141,6 +141,7 @@ const read = () => { try { return fs.readFileSync(log, 'utf8').trim().split('\n'
     const of = (name, f = () => true) => ev.filter(e => e.event === name && f(e.props));
     must(new Set(ev.map(e => e.vid)).size === 1, 'one visitor id', new Set(ev.map(e => e.vid)).size);
     must(of('view', x => x.view === 'globe').length >= 1, 'globe view');
+    must(ev.every(e => typeof e.props.acted === 'boolean'), 'every event says whether the page has had input of its own');
     must(of('view', x => x.view === 'city' && x.city === city).length === 1, 'city model view');
     must(of('view', x => x.view === 'game' && x.city === city).length === 1, 'game view');
     const lc = of('load', x => x.view === 'city' && x.ok), lg = of('load', x => x.view === 'game' && x.ok);

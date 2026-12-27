@@ -25,7 +25,7 @@ const [,, city = 'sydney', mode = 'viewer'] = process.argv;
     };
     // (the game keeps the whole mesh out of the scene: its cells there share its attributes, with indices of their own)
     let g = game ? null : window.__city.Wd.bGeo;
-    if (game) window.__game.world.traverse(o => { const a = o.geometry && o.geometry.attributes.bid; if (a && a.array.length > 1000 && !g) g = o.geometry; });
+    if (game) window.__game.world.traverse(o => { const a = o.geometry && o.geometry.attributes.fac; if (a && a.array.length > 1000 && !g) g = o.geometry; });
     const r = {};
     for (const [k, v] of Object.entries(g.attributes)) r[k] = `${v.array.length} ${fnv(v.array)}`;
     if (!game) r.index = `${g.index.array.length} ${g.index.array.constructor.name} ${fnv(g.index.array)}`;

@@ -46,7 +46,9 @@ window.OETelemetry = (function () {
     format: 'posthog',     // 'posthog' or 'jsonl'
     key: 'phc_v8YPULU9RMwSuJD4K3WYDM8KaGck9Z2XeAFdKeVRD95B',   // the project's public capture key (it only writes events)
   };
-  const VERSION = 5;   // 5: shader errors ("error" kind "shader"), "gl_lost" says how far the load had come, a dead page's
+  const VERSION = 6;   // 6: who is asking: "auto" (a browser that names itself a crawler, an AI's fetcher or headless) and "acted"
+                       //    (this page load has had a tap, key or wheel of its own), docs/OBSERVABILITY.md "People and programs"
+                       // 5: shader errors ("error" kind "shader"), "gl_lost" says how far the load had come, a dead page's
                        //    "crash" says how much it had downloaded (prev_mb), and no events from a local checkout unless asked
                        // 4: the device (gpu, cores, mem, os, browser), the frame's tail and cost (f95, f99, cpu_ms, gpu_ms,
                        //    draws, tris_k, passes, px_k, bound), "jank" and "quality" events, the load's weight (kb, req),
@@ -123,10 +125,15 @@ window.OETelemetry = (function () {
     : /Windows/.test(ua) ? 'windows' : /CrOS/.test(ua) ? 'chromeos' : /Linux/.test(ua) ? 'linux' : 'other';
   const bm = /(Edg|OPR|Firefox|Chrome|Version)\/(\d+)/.exec(ua);
   const browser = bm ? { Edg: 'edge', OPR: 'opera', Firefox: 'firefox', Chrome: 'chrome', Version: /Safari\//.test(ua) ? 'safari' : 'other' }[bm[1]] : 'other';
+  // a program that says it is one: headless Chrome, a search or AI crawler that runs scripts, an assistant's fetcher.
+  // (An assistant driving a person's own browser names itself nowhere and is counted as that person.)
+  const says = /(GPTBot|OAI-SearchBot|ChatGPT-User|ClaudeBot|Claude-User|Claude-SearchBot|PerplexityBot|Perplexity-User|Google-CloudVertexBot|GoogleOther|Googlebot|AdsBot-Google|bingbot|Applebot|Amazonbot|Bytespider|CCBot|meta-externalagent|meta-externalfetcher|facebookexternalhit|DuckAssistBot|MistralAI-User|YandexBot|Baiduspider|Chrome-Lighthouse|HeadlessChrome)/i.exec(ua);
+  const auto = says ? says[1].toLowerCase() : /\b\w*(bot|crawler|spider)\b/i.test(ua) ? 'other bot' : undefined;
+  let acted = false;
   const conn = navigator.connection || {};
   const base = () => Object.assign({ v: VERSION, sid, device, webgpu: !!navigator.gpu, lang: navigator.language || '', ref,
     app: (window.OE_VERSION && (window.OE_VERSION.release || window.OE_VERSION.version)) || '', w: innerWidth, h: innerHeight, dpr: Math.round(devicePixelRatio * 100) / 100,
-    os, browser, browser_v: bm ? Number(bm[2]) : undefined, net: conn.effectiveType || undefined, save_data: conn.saveData || undefined }, tierOf());
+    os, browser, browser_v: bm ? Number(bm[2]) : undefined, net: conn.effectiveType || undefined, save_data: conn.saveData || undefined, auto, acted }, tierOf());
 
   // PostHog's own session for its Web Analytics: a UUIDv7 kept in sessionStorage for the tab, renewed after
   // 30 minutes without an event (PostHog's own rule), so its sessions, bounce rate and session length add up
@@ -553,7 +560,7 @@ window.OETelemetry = (function () {
     return o;
   }
   let lastInput = -1e9, lastSample = 0;
-  for (const t of ['pointerdown', 'keydown', 'wheel', 'touchstart']) addEventListener(t, () => { lastInput = now(); }, { capture: true, passive: true });
+  for (const t of ['pointerdown', 'keydown', 'wheel', 'touchstart']) addEventListener(t, e => { lastInput = now(); if (e.isTrusted) acted = true; }, { capture: true, passive: true });
   function sample() {
     const t = now(), dt = Math.min(2, (t - lastSample) / 1000);
     lastSample = t;

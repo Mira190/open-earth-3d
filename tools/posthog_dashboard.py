@@ -18,8 +18,10 @@ import urllib.request
 
 HOST = os.environ.get('POSTHOG_HOST', 'https://eu.posthog.com')
 DASHBOARD = 'Open Earth 3D: visitors and service levels'
-OURS = "event IN ('view', 'load', 'time', 'page', 'error', 'gl_lost', 'dwell', 'tour', 'mode', 'quest', 'exit', 'crash', 'jank', 'quality') AND coalesce(toString(properties.view), '') != 'test'"
-D3 = "properties.view IN ('city', 'game', 'reef')"
+PEOPLE = "coalesce(toString(properties.auto), '') = ''"      # (a crawler or headless browser that names itself: telemetry version 6)
+ALL = "event IN ('view', 'load', 'time', 'page', 'error', 'gl_lost', 'dwell', 'tour', 'mode', 'quest', 'exit', 'crash', 'jank', 'quality') AND coalesce(toString(properties.view), '') != 'test'"
+OURS = f"{ALL} AND {PEOPLE}"
+D3 = f"properties.view IN ('city', 'game', 'reef') AND {PEOPLE}"
 NOT_TEST = [{'key': 'view', 'value': ['test'], 'operator': 'is_not', 'type': 'event'}]
 PLAY = [{'key': 'view', 'value': ['game', 'reef'], 'operator': 'exact', 'type': 'event'}]
 THREE_D = [{'key': 'view', 'value': ['city', 'game', 'reef'], 'operator': 'exact', 'type': 'event'}]
@@ -64,7 +66,10 @@ def scorecard(days):
                 f"FROM events WHERE {OURS} AND {w}", 'v >= 99.5', '%'),
         slo_row('Slowest interaction per page load, p75', '<= 200 ms',
                 f"SELECT quantile(0.75)(m) AS v, count() AS n FROM (SELECT properties.sid AS sid, max(coalesce(toFloat(properties.inp), 0)) AS m "
-                f"FROM events WHERE event = 'time' AND toInt(properties.v) >= 2 AND {w} GROUP BY sid)", 'v <= 200', ' ms'),
+                f"FROM events WHERE event = 'time' AND toInt(properties.v) >= 2 AND {PEOPLE} AND {w} GROUP BY sid)", 'v <= 200', ' ms'),
+        slo_row('Downloaded before a game opens, first visit, p75', '<= 30 MB',
+                f"SELECT quantile(0.75)(toFloat(properties.kb)) / 1024 AS v, count() AS n FROM events WHERE event = 'load' AND toString(properties.ok) = 'true' "
+                f"AND properties.view = 'game' AND toFloat(properties.kb) > 0 AND coalesce(toFloat(properties.cached), 0) < 0.2 AND {PEOPLE} AND {w}", 'v <= 30', ' MB'),
     ]
     return 'SELECT slo, target, value, samples, status FROM (\n' + '\nUNION ALL\n'.join(rows) + '\n) ORDER BY ord'
 
@@ -191,6 +196,16 @@ def weight(days):
             f"FROM events WHERE event = 'load' AND toString(properties.ok) = 'true' AND {D3} AND properties.kb IS NOT NULL AND timestamp > now() - INTERVAL {days} DAY GROUP BY ALL ORDER BY loads DESC LIMIT 40")
 
 
+def programs(days):
+    """Page loads by who made them (telemetry version 6): programs that name themselves, pages that had input, pages that never did."""
+    return ("SELECT who, count() AS page_loads, countIf(software) AS on_software_renderer, round(quantile(0.5)(secs)) AS median_s_on_screen, countIf(assistant) AS sent_by_an_assistant FROM ("
+            "SELECT properties.sid AS sid, multiIf(max(coalesce(toString(properties.auto), '')) != '', concat('program: ', max(coalesce(toString(properties.auto), ''))), "
+            "countIf(toString(properties.acted) = 'true') > 0, 'person: used it', 'no tap or key') AS who, countIf(properties.gpu_class = 'software') > 0 AS software, "
+            "sum(if(event = 'time', toFloat(properties.s), 0)) AS secs, countIf(match(coalesce(toString(properties.ref), ''), "
+            "'(chatgpt|openai|claude|perplexity|deepseek|kimi|doubao)[.](com|ai)$|^(gemini.google|copilot.microsoft)[.]com$')) > 0 AS assistant "
+            f"FROM events WHERE {ALL} AND event != 'crash' AND toInt(properties.v) >= 6 AND timestamp > now() - INTERVAL {days} DAY GROUP BY sid) GROUP BY who ORDER BY page_loads DESC LIMIT 40")
+
+
 def deaths(days):
     """Where real devices fail: pages that died on screen, lost WebGL contexts and shader or GL errors, by map, device, GPU and
     the step of the load they reached (issues 311, 443). Software renderers (the checks') are left out."""
@@ -234,8 +249,9 @@ SCRIPT = [{'key': 'kind', 'value': ['script', 'promise'], 'operator': 'exact', '
 V3 = [{'key': 'v', 'value': 3, 'operator': 'gte', 'type': 'event'}]
 
 INSIGHTS = [
-    ('SLO scorecard, last 7 days', 'The nine service levels of docs/OBSERVABILITY.md: value, samples, met or missed (judged from 20 samples).', sql(scorecard(7))),
+    ('SLO scorecard, last 7 days', 'The ten service levels of docs/OBSERVABILITY.md: value, samples, met or missed (judged from 20 samples).', sql(scorecard(7))),
     ('Visitors and play time, last 30 days', 'Unique visitors, new visitors, page loads, views; players, play hours, minutes per player (median, p90).', sql(engagement(30))),
+    ('People and programs, last 30 days', 'Page loads by crawlers and headless browsers that name themselves, by people who used the page, and those that never had a tap or key; the other tiles leave the first kind out.', sql(programs(30))),
     ('Where visitors stay, last 30 days', 'Minutes by city, view, spot (tour stop, neighbourhood or nearest landmark) and mode (on foot, car, heli, ferry...), with the share engaged.', sql(dwell(30))),
     ('Where page loads end, last 30 days', 'The last event of each page load: the view, the city and the spot or tour stop; median page time and how many closed the tab or had been idle 2 min.', sql(exits(30))),
     ('Tour funnel by city, last 30 days', 'Model views whose tour started, the share of stops seen, the end card reached, then played the game or left within a minute.', sql(tour_funnel(30))),
@@ -346,7 +362,7 @@ def main():
         return
     dash = next((d for d in api.all(f'/api/projects/{pid}/dashboards/?limit=200') if d.get('name') == DASHBOARD and not d.get('deleted')), None)
     if not dash:
-        dash = api.call('POST', f'/api/projects/{pid}/dashboards/', {'name': DASHBOARD, 'description': 'Visitors, play time, where they stay and leave, and the nine service levels of web/telemetry.js (docs/OBSERVABILITY.md). Built by tools/posthog_dashboard.py.', 'pinned': True})
+        dash = api.call('POST', f'/api/projects/{pid}/dashboards/', {'name': DASHBOARD, 'description': 'Visitors, play time, where they stay and leave, and the ten service levels of web/telemetry.js (docs/OBSERVABILITY.md). Built by tools/posthog_dashboard.py.', 'pinned': True})
         print(f"made dashboard {dash['id']}")
     have = {i['name']: i for i in api.all(f'/api/projects/{pid}/insights/?limit=200&saved=true') if i.get('name') and not i.get('deleted')}
     for name, desc, q in INSIGHTS:

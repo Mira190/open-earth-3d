@@ -12,6 +12,8 @@
 //                              is left alone: its owner makes the pictures smaller first, then calls packObject
 //   OETex.packObject(root)     every colour picture the materials under root wear
 //   OETex.settled()            a promise: nothing left encoding
+//   OETex.late(renderer, root, canvases)   a desktop's: the large opaque colour pictures under root that the GPU already
+//                              holds as pixels, encoded as BC7 one at a time behind the play and swapped (below)
 //   OETex.stats                { packed, kept, texels, bytes, ms, worst } for the tools and the telemetry
 //
 // Only colour is packed (a material's map and emissiveMap): normals and the packed roughness, metalness and occlusion
@@ -44,10 +46,10 @@
   const done = () => { if (--pending === 0) { for (const f of idle) f(); idle = []; } };
 
   // the blocks in place of the pixels: three.js sends a texture with isCompressedTexture and mipmaps level by level
-  function wear(tex, r) {
+  function wear(tex, r, format = THREE.RGBA_ASTC_4x4_Format) {
     tex.mipmaps = r.levels;
     tex.image = { width: r.width, height: r.height };
-    tex.format = THREE.RGBA_ASTC_4x4_Format;
+    tex.format = format;
     tex.type = THREE.UnsignedByteType;
     // (a CompressedTexture from here on, so that a clone made later is one too: clone() makes what its constructor is)
     Object.setPrototypeOf(tex, THREE.CompressedTexture.prototype);
@@ -122,5 +124,62 @@
   const gltf = loader => ({ name: 'OE_astc', afterRoot(result) { return stats.on && !(loader && loader.oeTex === false) ? Promise.all((result.scenes || [result.scene]).filter(Boolean).map(packObject)) : null; } });
   const settled = () => (pending ? new Promise(ok => idle.push(ok)) : Promise.resolve());
 
-  window.OETex = { on, pack, packObject, gltf, settled, stats };
+  // A desktop (docs/PERFORMANCE.md, "A desktop's pictures in blocks"). It has the memory to load with, so nothing is
+  // held back: the pictures go to the GPU as pixels and the map opens as it did. Then, one at a time in the Worker, each
+  // large opaque one is encoded as BC7 (bc7.js), and its blocks take the pixels' place between two frames: a quarter of
+  // the memory, and of what the GPU reads to sample it. Under LATE_FLOOR dB, with any alpha, or of a size not a
+  // multiple of four (Direct3D takes no other), a picture stays as it is. ?tex=raw: none.
+  // canvases: textures drawn on a canvas that is finished with, only their colour read (the roofs' photograph: clear where
+  // no tile lies); the canvas goes once its blocks are in
+  const LATE_FLOOR = 42, LATE_TEXELS = 512 * 512, seen = new WeakSet();
+  let lateRun = Promise.resolve();
+  function late(renderer, root, canvases = [], alive = () => true) {
+    if (stats.on || new URLSearchParams(location.search).get('tex') === 'raw' || !renderer.extensions.has('EXT_texture_compression_bptc')
+      || typeof OffscreenCanvas !== 'function' || typeof createImageBitmap !== 'function' || typeof Worker !== 'function') return lateRun;
+    return (lateRun = lateRun.then(async () => {
+      if (!alive()) return;
+      const colour = new Map(), other = new Set(), props = renderer.properties;
+      const add = t => { if (!colour.has(t.source)) colour.set(t.source, new Set()); colour.get(t.source).add(t); };
+      root.traverse(o => {
+        for (const m of [].concat(o.material || [])) if (m) {
+          for (const k of KEYS) if (m[k]) add(m[k]);
+          for (const k of OTHER) if (m[k]) other.add(m[k].source);
+        }
+      });
+      for (const t of canvases) if (t && t.isCanvasTexture) add(t);
+      const jobs = [];
+      for (const [src, set] of colour) {
+        const img = src.data, t = set.values().next().value, w = img && (img.naturalWidth || img.width), h = img && (img.naturalHeight || img.height);
+        if (seen.has(src) || other.has(src) || !w || w * h < LATE_TEXELS || w % 4 || h % 4 || Math.max(w, h) > renderer.capabilities.maxTextureSize) continue;
+        if ([...set].some(q => q.isCompressedTexture || q.isDataTexture || q.isVideoTexture || q.isRenderTargetTexture || q.flipY !== t.flipY || q.colorSpace !== t.colorSpace)) continue;
+        const canvas = canvases.includes(t), bitmap = typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap;
+        if (!canvas && !bitmap && !(typeof HTMLImageElement !== 'undefined' && img instanceof HTMLImageElement && img.complete)) continue;
+        if (!props.get(t).__webglTexture) continue; // (not sent yet: the next call finds it)
+        jobs.push({ src, set, img, t, canvas, bitmap, n: w * h });
+      }
+      jobs.sort((a, b) => b.n - a.n);
+      for (const { src, set, img, t, canvas, bitmap } of jobs) {
+        if (!alive()) return;
+        seen.add(src);
+        const t0 = performance.now(), v0 = src.version;
+        try {
+          const bm = await createImageBitmap(img, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+          // (an ImageBitmap was sent as it lies, whatever flipY says)
+          const r = await post({ bitmap: bm, max, flipY: !bitmap && !!t.flipY, srgb: t.colorSpace === THREE.SRGBColorSpace,
+            mips: t.generateMipmaps !== false && t.minFilter !== THREE.NearestFilter && t.minFilter !== THREE.LinearFilter, floor: LATE_FLOOR, alphaFloor: 99, bc7: true, rgb: canvas }, [bm]);
+          if (r.keep) { if (r.bitmap) r.bitmap.close(); stats.kept++; note(t, img, r, true); continue; }
+          await new Promise(ok => requestAnimationFrame(ok));
+          if (!alive() || src.data !== img || src.version !== v0) continue; // (another picture has taken its place meanwhile)
+          for (const q of set) { wear(q, r, THREE.RGBA_BPTC_Format); q.isCanvasTexture = false; }
+          for (const q of set) if (props.get(q).__webglTexture) renderer.initTexture(q); // (the pixels go as the last that wore them takes the blocks)
+          if (canvas) img.width = img.height = 0; else if (bitmap) img.close();
+          stats.packed++; stats.texels += r.width * r.height; stats.bytes += r.levels.reduce((s, l) => s + l.data.byteLength, 0); stats.ms += performance.now() - t0;
+          if (r.db < stats.worst) stats.worst = r.db;
+          note(t, img, r, false);
+        } catch (e) { console.warn('tex: left as it was,', e && e.message || e); }
+      }
+    }).catch(e => console.warn('tex: late,', e && e.message || e)));
+  }
+
+  window.OETex = { on, late, pack, packObject, gltf, settled, stats };
 })();
