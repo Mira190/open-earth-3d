@@ -1049,7 +1049,8 @@ the real check.
 
 A phone's set had been cut many times over (below); a desktop's had not, because a desktop does not die of it. Shibuya's
 game on the high tier peaked at 1315 MB of GPU memory (968 of textures, 308 of buffers), and an integrated GPU takes
-that from the same memory the browser runs in. None of what follows changes a picture, a polygon or a distance.
+that from the same memory the browser runs in. None of what follows removes a polygon,
+shortens a distance or draws a picture smaller. The peak while a map opens is as it was; what is held from then on falls.
 
 ### Vertices in fours
 
@@ -1080,7 +1081,7 @@ any alpha, is under 512 x 512, has a side that is not a multiple of four (Direct
 | | Textures before | Textures now | Pictures swapped | The worst picture | The same frame, three views | In the Worker (this machine) |
 |---|---|---|---|---|---|---|
 | Shibuya | 705 MB | 422 MB | 33 | 44.9 dB | 59.0, 55.1, 50.7 dB | 48 s |
-| Tokyo | 685 MB | 512 MB | 30 | 46.2 dB | 48.1, 45.4, 45.9 dB | 31 s |
+| Tokyo | 686 MB | 513 MB | 30 | 46.2 dB | 48.0, 45.4, 46.0 dB | 27 s |
 | Sydney | 516 MB | 385 MB | 23 | 43.1 dB | 53.6, 58.2, 51.5 dB | 25 s |
 
 The frames are the same held instant drawn with the pixels and with the blocks (`tools/tex_late.js`, high tier, 960 x 600).
@@ -1090,11 +1091,14 @@ The frames are the same held instant drawn with the pixels and with the blocks (
 
 `tools/slim.mjs` runs on `web/` just before it is published, on Vercel and on GitHub Pages, never in the repository:
 
-- Scripts and stylesheets lose comments and white space, names kept: the 80 scripts of `index.html` go from 1,144 to 714 KB
-  gzipped. Shorter names would save 35 KB more, and three.js tells two shader programs apart by the text of their
+- Scripts and stylesheets lose comments and white space, names kept: the title's scripts go from 111 to 72 KB gzipped,
+  the model's and game's from 1,032 to 643. Shorter names would save 35 KB more, and three.js tells two shader programs apart by the text of their
   `onBeforeCompile`, so two materials could come to share one by accident.
 - Models are gzipped where it saves a twentieth or more; `web/gltf.js` inflates them. Neither host compresses `.glb`, and
   meshopt's output is made to be compressed again: the trains go from 2.36 to 0.60 MB, the cars from 3.17 to 1.32, all 141 from 93.9 to 69.2.
+
+Shibuya's game on a desktop, before it can be played: 28.1 to 23.2 MB on the wire, and 8.8 to 5.9 in the half minute after
+(`tools/load_size.js`).
 
 Without a network at build time, or if a step fails, the files go out as written.
 To try a deployment's files: `cp -r web /tmp/slim && node tools/slim.mjs /tmp/slim`, then serve `/tmp/slim`.

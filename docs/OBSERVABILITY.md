@@ -183,9 +183,10 @@ What this cannot see:
 - An assistant that drives a person's own browser looks like that person.
 - A browser under WebDriver, or one that asks not to be tracked, sends nothing at all.
 
-On 26 and 27 December 2026 (24 hours, 733 requests to the Vercel host) 372 requests were programs: 359 from headless Chrome on
-Linux in Amazon's network, nearly all in the hour after a deployment, 10 from curl and 3 from a tool. None named itself an
-AI crawler. Two sessions looked like people.
+In the 24 hours to 02:30 UTC on 27 December 2026 the Vercel host answered 733 requests. 359 were headless Chrome from Amazon's
+network, all within two minutes of a deployment, and the next deployment drew 242 more the same way: most likely Vercel's own
+screenshots of a deployment (inferred from the timing; it documents no user agent for them), so not visitors and not outside
+crawlers. 13 came from curl and a tool, two sessions looked like people, and nothing named itself an AI crawler.
 
 ## Up and up to date
 
@@ -193,7 +194,8 @@ A static host can be down, or keep serving an old build, with no error anywhere.
 six hours:
 
 - `tools/site_probe.py`: both hosts answer with the site's own page, script and data, and `version.json` names main's latest
-  commit, within an hour of its landing.
+  commit, within an hour of its landing. It asks as `open-earth-3d-probe/1 (+https://github.com/Mira190/open-earth-3d)`, so a
+  log or a firewall rule can tell it from a visitor.
 - `tools/slo_report.py --posthog --days 7 --levels`: the service levels, once the repository has the secret
   `POSTHOG_PERSONAL_API_KEY`. The log is public, so it prints the levels and nothing about visitors.
 

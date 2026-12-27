@@ -22,7 +22,7 @@ FILES = (('', b'Open Earth 3D'), ('telemetry.js', b'OETelemetry'), ('data/cities
 def get(url):
     t = time.time()
     # (named, so that the hosts' own logs can tell this probe from a visitor)
-    with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'open-earth-3d-probe', 'Cache-Control': 'no-cache'}), timeout=20) as r:
+    with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'open-earth-3d-probe/1 (+https://github.com/Mira190/open-earth-3d)', 'Cache-Control': 'no-cache'}), timeout=20) as r:
         return r.read(), (time.time() - t) * 1000
 
 
