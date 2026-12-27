@@ -498,6 +498,9 @@ window.OEEarth = (function () {
 
   // canvas: the WebGL canvas; month 1..12 picks the Blue Marble; q: the tier's settings
   // (OEQuality.TIERS); onProgress(0..1, label); onLost() and onRestored() for a lost context
+  // a picture of the Earth no wider than the view uploads: a phone's tier draws 2048 px, and was sent 4096 (4.5 MB for
+  // 1.3) to shrink on the page. The halves are pipeline/fetch_earth.py `halves`
+  const sized = (name, w) => (w <= 2048 ? name.replace('.jpg', '-2k.jpg') : name);
   function create({ canvas, month, q = window.OEQuality.TIERS.high, onProgress = () => {}, onLost = () => {}, onRestored = () => {} }) {
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', alpha: false });
     renderer.toneMapping = THREE.NoToneMapping;
@@ -631,10 +634,12 @@ window.OEEarth = (function () {
     let full = Promise.resolve();
     async function load(base = 'assets/earth/') {
       // The title starts on what it cannot do without: the stars, the Milky Way, the night side and a small day side
-      // (1.8 MB). The month's own day side, the clouds and the fine lights (4.2 MB more) come in behind the opening
-      // and take their places as they arrive: the bar counts the first four only. Before, it counted all seven and
+      // (1.8 MB; 0.9 on a phone). The month's own day side, the clouds and the fine lights (4.2 MB more; 0.9 on a phone) are
+      // asked for once those are in, so that they take none of the connection the opening is waiting on, and take their
+      // places as they arrive behind it: the bar counts the first four only. Before, it counted all seven and
       // the title waited for the last byte, so a visitor with everything cached but the new month's picture (or one
       // slow file) sat at 77% with nothing to say why.
+      const surfFile = sized('surface.jpg', W);
       const files = [['stars.json', 155e3], ['milkyway.jpg', 150e3], ['surface.jpg', 1.36e6], ['day-lo.jpg', 110e3],
         [`day-${String(month).padStart(2, '0')}.jpg`, 0], ['clouds.jpg', 0], ['lights.jpg', 0]];
       const total = files.reduce((a, f) => a + f[1], 0), got = files.map(() => 0);
@@ -655,7 +660,7 @@ window.OEEarth = (function () {
         sky.material.uniforms.uMW.value = tex.mw;
         sky.material.uniforms.uReady.value = 1;
       });
-      const surf = fetchImage(base + files[2][0], (b, t) => tick(2, b, t)).then(img => {
+      const surf = fetchImage(base + surfFile, (b, t) => tick(2, b, t)).then(img => {
         // a small copy of the lights, for the director to find where the night is brightest
         const cv = document.createElement('canvas');
         cv.width = 512; cv.height = 256;
@@ -671,15 +676,16 @@ window.OEEarth = (function () {
       let fine = false; // (the month's day side is in: the small one never takes its place back)
       const dayLo = fetchImage(base + files[3][0], (b, t) => tick(3, b, t)).then(img => { if (fine) return; tex.day = texture(img, renderer, 1024); earthU.uDay.value = tex.day; });
       const up = t => { try { renderer.initTexture(t); } catch (e) { /* uploaded at its first draw */ } };
-      const day = fetchImage(base + files[4][0], () => {}).then(img => { const old = tex.day; fine = true; tex.day = texture(img, renderer, W); up(tex.day); earthU.uDay.value = tex.day; if (old && old.dispose) old.dispose(); });
-      const cl = fetchImage(base + files[5][0], () => {}).then(img => {
+      const essentials = Promise.all([mw, surf, dayLo]), next = file => essentials.then(() => fetchImage(base + file, () => {}));
+      const day = next(sized(files[4][0], W)).then(img => { const old = tex.day; fine = true; tex.day = texture(img, renderer, W); up(tex.day); earthU.uDay.value = tex.day; if (old && old.dispose) old.dispose(); });
+      const cl = next(sized(files[5][0], q.clouds)).then(img => {
         tex.clouds = texture(img, renderer, q.clouds);
         tex.clouds.format = THREE.RedFormat; // grey, read as .r: a byte a texel on the GPU, not four (43 MB to 11 at 4096 x 2048)
         up(tex.clouds);
         earthU.uClouds.value = tex.clouds;
       });
       // the lights at 8192 x 4096, one channel, where the screen is big enough to show them
-      const li = !q.lights8k || renderer.capabilities.maxTextureSize < 8192 ? null : fetchImage(base + files[6][0], () => {}).then(img => {
+      const li = !q.lights8k || renderer.capabilities.maxTextureSize < 8192 ? null : next(files[6][0]).then(img => {
         const t = new THREE.Texture(img);
         t.format = THREE.RedFormat;
         t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -691,7 +697,7 @@ window.OEEarth = (function () {
         earthU.uLightsGamma.value = 2.1;
         earthU.uLightsTexel.value.set(1 / img.width, 1 / img.height);
       }).catch(() => null);
-      await Promise.all([mw, surf, dayLo]);
+      await essentials;
       // upload now rather than on the first frame that shows them
       for (const t of [tex.surf, tex.day]) if (t) renderer.initTexture(t);
       // (the rest, behind the opening: api.full for a film or a check that wants the whole earth before its first frame)

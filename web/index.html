@@ -885,6 +885,44 @@ td [data-band] { display: block; margin-top: 4px; white-space: nowrap; }
   </section>
 </div>
 
+<script>
+// The title's own loading screen is markup: a visitor who lands on the globe sees it as soon as the page's styles are in,
+// not once every script is. route() decides again, with the list of cities, and hides it for a link into one.
+window.OE_ON_GLOBE = /^#?\/?(globe)?$/.test(location.hash);
+if (OE_ON_GLOBE) { const g = document.getElementById('globe-app'); g.classList.add('boot'); g.hidden = false; } // (title.js takes "boot" off)
+
+// The scripts of the 3D model and the game: 1.06 MB of the page's 1.17 compressed, and the title screen uses none of
+// it. OEScripts() fetches them, in this order, the first time it is called: at once for a link straight into a city, behind
+// the opening for a visitor on the title (route(), below), or when a city is chosen before that. A script that fails
+// is tried once more; after that the promise rejects, the city's loader says so, and the next call starts again.
+window.OEScripts = (() => {
+  const FILES = [
+    'tex.js', 'pack.js', 'sun-gpu.js', 'cine.js', 'onboard.js', 'water.js', 'visibility.js', 'buildings-geo.js',
+    'buildings.js', 'streets.js', 'trees.js', 'night.js', 'glcare.js', 'quays.js', 'inland.js', 'farland.js',
+    'outposts.js', 'clouds.js', 'pbr.js', 'interior.js', 'world.js', 'lights.js', 'neon.js', 'mirror.js', 'surface.js',
+    'city.js', 'game/collision.js', 'game/navcells.js', 'game/nav.js', 'game/decks.js', 'game/actors.js',
+    'game/junctions.js', 'game/people.js', 'game/kit.js', 'game/vehicles.js', 'game/cars.js', 'game/autopilot.js',
+    'game/trips.js', 'game/route.js', 'game/rail.js', 'game/trains.js', 'game/ao.js', 'game/atmosphere.js',
+    'game/weather.js', 'game/penguins.js', 'game/gulls.js', 'game/audio.js', 'game/walkcalls.js', 'game/places.js',
+    'game/doors.js', 'game/show.js', 'game/overture.js', 'game/hud.js', 'game/music.js', 'game/life.js', 'game/day.js',
+    'game/style.js', 'game/bonds.js', 'game/jobs.js', 'game/keepsakes.js', 'game/phone.js', 'game/fares.js',
+    'game/fx.js', 'game/goals.js', 'game/companion.js', 'game/story.js', 'game/hero.js', 'game/game.js',
+  ];
+  // a link into a city wants them all at once: asked for from here, ahead of the scripts that hold up the page
+  if (!OE_ON_GLOBE) for (const href of FILES) document.head.appendChild(Object.assign(document.createElement('link'), { rel: 'preload', as: 'script', href }));
+  const done = new Set();
+  let all = null;
+  const add = (src, again) => new Promise((ok, no) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.async = false; // they run in the order they are added
+    s.onload = () => { done.add(src); ok(); };
+    s.onerror = () => { s.remove(); if (again) setTimeout(() => add(src, false).then(ok, no), 800); else no(new Error(`${src} did not load`)); };
+    document.body.appendChild(s);
+  });
+  return () => all || (all = Promise.all(FILES.filter(f => !done.has(f)).map(f => add(f, true))).catch(e => { all = null; throw e; }));
+})();
+</script>
 <div class="app" id="city-app" hidden>
   <section class="stage" id="stage" aria-label="3D model of the city">
     <canvas id="gl"></canvas>
@@ -1197,6 +1235,18 @@ td [data-band] { display: block; margin-top: 4px; white-space: nowrap; }
   "three/addons/": "./vendor/three/addons/",
   "three-mesh-bvh": "./vendor/three-mesh-bvh/index.module.min.js"
 }}</script>
+<!-- the modules under the ones imported below, asked for now rather than found one import at a time -->
+<link rel="modulepreload" href="vendor/three/three.module.min.js">
+<link rel="modulepreload" href="vendor/three/three.core.min.js">
+<link rel="modulepreload" href="gltf.js">
+<link rel="modulepreload" href="vendor/three-mesh-bvh/index.module.min.js">
+<link rel="modulepreload" href="vendor/three/addons/loaders/GLTFLoader.js">
+<link rel="modulepreload" href="vendor/three/addons/libs/meshopt_decoder.module.js">
+<link rel="modulepreload" href="vendor/three/addons/controls/OrbitControls.js">
+<link rel="modulepreload" href="vendor/three/addons/utils/BufferGeometryUtils.js">
+<link rel="modulepreload" href="vendor/three/addons/postprocessing/UnrealBloomPass.js">
+<link rel="modulepreload" href="vendor/three/addons/postprocessing/Pass.js">
+<link rel="modulepreload" href="vendor/three/addons/postprocessing/EffectComposer.js">
 <script type="module">
 // three.js r186 as ES modules, exposed as the global THREE the app's scripts use.
 // Colour management stays off: the app converts sRGB colours to linear itself (lin()).
@@ -1219,12 +1269,7 @@ window.THREE = Object.assign({}, T, { OrbitControls, Sky, Reflector, GLTFLoader,
 window.dispatchEvent(new Event('three-ready'));
 </script>
 <script src="quality.js"></script>
-<script src="tex.js"></script>
-<script src="pack.js"></script>
 <script src="sun.js"></script>
-<script src="sun-gpu.js"></script>
-<script src="cine.js"></script>
-<script src="onboard.js"></script>
 <script src="lens.js"></script>
 <script src="earth.js"></script>
 <script src="score.js"></script>
@@ -1234,69 +1279,7 @@ window.dispatchEvent(new Event('three-ready'));
 <script src="version.js"></script>
 <script src="film.js"></script>
 <script src="plate.js"></script>
-<script src="water.js"></script>
-<script src="visibility.js"></script>
-<script src="buildings-geo.js"></script>
-<script src="buildings.js"></script>
-<script src="streets.js"></script>
-<script src="trees.js"></script>
-<script src="night.js"></script>
-<script src="glcare.js"></script>
-<script src="quays.js"></script>
-<script src="inland.js"></script>
-<script src="farland.js"></script>
-<script src="outposts.js"></script>
-<script src="clouds.js"></script>
-<script src="pbr.js"></script>
-<script src="interior.js"></script>
-<script src="world.js"></script>
-<script src="lights.js"></script>
-<script src="neon.js"></script>
-<script src="mirror.js"></script>
-<script src="surface.js"></script>
-<script src="city.js"></script>
-<script src="game/collision.js"></script>
-<script src="game/navcells.js"></script>
-<script src="game/nav.js"></script>
-<script src="game/decks.js"></script>
-<script src="game/actors.js"></script>
-<script src="game/junctions.js"></script>
-<script src="game/people.js"></script>
-<script src="game/kit.js"></script>
-<script src="game/vehicles.js"></script>
-<script src="game/cars.js"></script>
-<script src="game/autopilot.js"></script>
-<script src="game/trips.js"></script>
-<script src="game/route.js"></script>
-<script src="game/rail.js"></script>
-<script src="game/trains.js"></script>
-<script src="game/ao.js"></script>
-<script src="game/atmosphere.js"></script>
-<script src="game/weather.js"></script>
-<script src="game/penguins.js"></script>
-<script src="game/gulls.js"></script>
-<script src="game/audio.js"></script>
-<script src="game/walkcalls.js"></script>
-<script src="game/places.js"></script>
-<script src="game/doors.js"></script>
-<script src="game/show.js"></script>
-<script src="game/overture.js"></script>
-<script src="game/hud.js"></script>
-<script src="game/music.js"></script>
-<script src="game/life.js"></script>
-<script src="game/day.js"></script>
-<script src="game/style.js"></script>
-<script src="game/bonds.js"></script>
-<script src="game/jobs.js"></script>
-<script src="game/keepsakes.js"></script>
-<script src="game/phone.js"></script>
-<script src="game/fares.js"></script>
-<script src="game/fx.js"></script>
-<script src="game/goals.js"></script>
-<script src="game/companion.js"></script>
-<script src="game/story.js"></script>
-<script src="game/hero.js"></script>
-<script src="game/game.js"></script>
+<script>if (!OE_ON_GLOBE) OEScripts().catch(() => { /* asked for again, and reported, by route() */ });</script>
 <script>
 // Router: "#<city id>" opens that city's 3D model, "#play-<city id>" its game ("@<travel id>" to start there),
 // anything else shows the globe. Views switch in place, without reloading the page:
@@ -1315,6 +1298,17 @@ window.dispatchEvent(new Event('three-ready'));
   let cities = [];
   try { cities = await fetch('data/cities.json').then(r => r.json()); } catch (e) { cities = []; }
   window.OE_CITIES = cities; // the loader reads each city's download size from it
+  // a model or a game, once its scripts are in; without them its loader says so and offers a reload
+  const open = async (view, id, loader) => {
+    const n = shown;
+    try { await OEScripts(); } catch (e) {
+      const l = $(loader);
+      if (n === shown) { l.classList.add('err'); $(loader === 'loader' ? 'load-msg' : 'g-load-msg').textContent = 'A part of the page did not load. Check the connection and reload.'; }
+      return null;
+    }
+    return n === shown ? window[view](id) : null; // (left while they came in)
+  };
+  let shown = 0; // counts the views shown
   const hashId = () => decodeURIComponent(location.hash.replace(/^#\/?/, ''));
   let current = null, lastId = null;
   // the city's name in its own script, as on the title's destination card
@@ -1340,6 +1334,7 @@ window.dispatchEvent(new Event('three-ready'));
     // the models need WebGL 2; without it the title says so instead of a loader that never ends
     const noGL = city && !window.OEQuality.probe().gl2;
     if (noGL) city = null;
+    shown++;
     const prev = current;
     current = null;
     if (prev) { const ctl = await prev; if (ctl) ctl.stop(); }
@@ -1359,7 +1354,7 @@ window.dispatchEvent(new Event('three-ready'));
       }
       OEPlate.play($('g-loader'), city, dist); // the loading plate: the city's aerial survey assembling (plate.js)
       $('gm-model').href = `#${city.id}`;
-      current = window.OpenEarthGame(city.id);
+      current = open('OpenEarthGame', city.id, 'g-loader');
     } else if (city) {
       const el = pane('city-app');
       el.hidden = false;
@@ -1377,13 +1372,15 @@ window.dispatchEvent(new Event('three-ready'));
         + (city.group_meta.kind === 'metro' && window.OEMetro ? `<button type="button" class="tc-metro" data-metro="${city.id}" aria-label="The ${city.group} subway map: go to another district"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1 4.5V1h3.5M7.5 1H11v3.5M11 7.5V11H7.5M4.5 11H1V7.5"/></svg>${city.group} map</button>` : '');
       OEPlate.play($('loader'), city);
       if (city.game) { $('btn-play').hidden = false; $('btn-play').href = `#play-${city.id}`; }
-      current = window.OpenEarthCity(city.id);
+      current = open('OpenEarthCity', city.id, 'loader');
     } else {
       pane('globe-app').hidden = false;
       document.title = 'Open Earth 3D'; // the city's and the game's pages name their city in the tab (city.js, game.js)
       const notice = noGL ? 'The 3D models need WebGL 2, which this browser has turned off or does not support.'
         : id && id !== 'globe' ? `“${id}” has no 3D model yet. Pick a live city.` : '';
       current = window.OpenEarthGlobe(cities, notice, from);
+      // the model's and the game's scripts, once the Earth's last picture is in: Play then waits for none of them
+      current.then(ctl => ctl && ctl.full).then(() => OEScripts()).catch(() => { /* tried again when a city is opened */ });
     }
   }
   document.addEventListener('click', e => {

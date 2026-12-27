@@ -16,14 +16,17 @@ web textures, and the bright stars where they really are.
 
     python pipeline/fetch_earth.py      # -> web/assets/earth/
 
+    python pipeline/fetch_earth.py halves      # the phones' halves only, from the pictures there
+
 Writes day-01.jpg .. day-12.jpg (RGB), surface.jpg (R: night lights, G: water,
 B: relief), lights.jpg (the lights at 8192 x 4096), clouds.jpg (grey), milkyway.jpg
-(RGB, galactic) and stars.json.
+(RGB, galactic) and stars.json; and day-*, surface and clouds again at 2048 x 1024 (-2k.jpg).
 """
 import json
 import math
 import os
 import struct
+import sys
 
 import numpy as np
 import requests
@@ -77,6 +80,12 @@ def day():
 def day_lo():
     """A small day side for every month, shown until the month's own arrives: the title starts on it (web/earth.js load)."""
     save(Image.open(os.path.join(OUT, "day-04.jpg")).convert("RGB").resize((1024, 512), Image.LANCZOS), "day-lo.jpg", 80)
+
+
+def halves():
+    """The day sides, the surface and the clouds at 2048 x 1024, the size a phone's tier draws (web/earth.js sized)."""
+    for name, quality in [(f"day-{m:02d}", 84) for m in range(1, 13)] + [("surface", 92), ("clouds", 80)]:
+        save(Image.open(os.path.join(OUT, f"{name}.jpg")).resize((W // 2, H // 2), Image.LANCZOS), f"{name}-2k.jpg", quality)
 
 
 def water():
@@ -165,7 +174,8 @@ def main():
     lights()
     milkyway()
     day()
+    halves()
 
 
 if __name__ == "__main__":
-    main()
+    halves() if sys.argv[1:] == ["halves"] else main()
