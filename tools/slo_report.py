@@ -31,7 +31,9 @@ SLOS = [
     ('gl_kept', 'Page loads without a lost WebGL context', 0.995, 'ge'),
     ('crash_free', 'Page loads that did not die on screen', 0.995, 'ge'),
     ('inp_p75', 'Slowest interaction per page load, p75 (ms)', 200.0, 'le'),
+    ('weight_p75', 'Downloaded before a game opens, first visit, p75 (MB)', 30.0, 'le'),
 ]
+ASSISTANTS = ('chatgpt.com', 'chat.openai.com', 'claude.ai', 'perplexity.ai', 'gemini.google.com', 'copilot.microsoft.com', 'deepseek.com', 'kimi.com', 'doubao.com')
 LEFT_SOON_S = 60        # a page that ends this soon after the tour's end card: the visitor watched the tour and went
 def pct(xs, p):
     xs = sorted(xs)
@@ -45,7 +47,7 @@ def pct(xs, p):
 def read_posthog(days):
     """The site's events of the last days from PostHog (HogQL), in the collector's form."""
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from posthog_dashboard import API, OURS
+    from posthog_dashboard import API, ALL
     key = os.environ.get('POSTHOG_PERSONAL_API_KEY')
     if not key:
         sys.exit('POSTHOG_PERSONAL_API_KEY is not set')
@@ -56,7 +58,7 @@ def read_posthog(days):
     out, seen, page, last = [], set(), 20000, None
     while True:
         after = f"AND timestamp >= toDateTime64('{last}', 6, 'UTC') " if last else ''
-        q = (f"SELECT uuid, event, timestamp, distinct_id, properties FROM events WHERE {OURS} "
+        q = (f"SELECT uuid, event, timestamp, distinct_id, properties FROM events WHERE {ALL} "
              f"AND timestamp > now() - INTERVAL {int(float(days or 7) * 86400)} SECOND {after}ORDER BY timestamp LIMIT {page}")
         res = api.call('POST', f'/api/projects/{pid}/query/', {'query': {'kind': 'HogQLQuery', 'query': q}}).get('results') or []
         fresh = 0
@@ -93,8 +95,35 @@ def read(path, days):
     return out
 
 
+def who(events):
+    """People and programs (telemetry version 6): page loads by programs that name themselves, page loads that never had a
+    tap, key or wheel, and the people an AI assistant's answer sent here."""
+    P = defaultdict(lambda: {'auto': None, 'acted': None, 's': 0.0, 'software': False, 'ref': ''})
+    for e in events:
+        p = e['props']
+        if not p.get('sid') or e['event'] == 'crash':
+            continue
+        x = P[p['sid']]
+        x['auto'] = x['auto'] or p.get('auto')
+        if p.get('acted') is not None:
+            x['acted'] = bool(x['acted'] or p['acted'])
+        x['software'] = x['software'] or p.get('gpu_class') == 'software'
+        x['ref'] = x['ref'] or p.get('ref') or ''
+        if e['event'] == 'time':
+            x['s'] += float(p.get('s') or 0)
+    people = [x for x in P.values() if not x['auto']]
+    known = [x for x in people if x['acted'] is not None]
+    silent = [x for x in known if not x['acted']]
+    return {'page_loads': len(P), 'programs': dict(Counter(x['auto'] for x in P.values() if x['auto']).most_common()),
+            'acted': len(known) - len(silent), 'silent': len(silent), 'silent_software': sum(x['software'] for x in silent),
+            'silent_over_30_s': sum(x['s'] > 30 for x in silent),
+            'from_assistants': dict(Counter(x['ref'] for x in people if any(x['ref'] == a or x['ref'].endswith('.' + a) for a in ASSISTANTS)).most_common())}
+
+
 def report(events):
-    r = {}
+    r = {'who': who(events)}
+    # every figure below, and every level, is of people: a program that names itself is counted above and left out here
+    events = [e for e in events if not e['props'].get('auto')]
     visitors = {e['vid'] for e in events if e['vid']}
     sessions = {e['props'].get('sid') for e in events if e['props'].get('sid')}
     by_day = defaultdict(set)
@@ -160,6 +189,9 @@ def report(events):
     for e in times:
         worst[e['props'].get('sid')] = max(worst[e['props'].get('sid')], float(e['props'].get('inp') or 0))
     lv['inp_p75'] = (pct(list(worst.values()), 0.75), len(worst))
+    # what a first game brings over the network (nearly nothing from the cache): the one level a data build can break unseen
+    heavy = [e['props']['kb'] / 1024 for e in ok if e['props'].get('view') == 'game' and e['props'].get('kb') and (e['props'].get('cached') or 0) < 0.2]
+    lv['weight_p75'] = (pct(heavy, 0.75), len(heavy))
     r.update(behaviour(events))
     r['crashes'] = dict(Counter(f"{e['props'].get('prev_view')}:{e['props'].get('prev_city') or ''} {e['props'].get('prev_spot') or ''}".strip() for e in crashes).most_common(10))
     r['load_failures'] = dict(Counter(' '.join(str(x) for x in (e['props'].get('why'), e['props'].get('view'), e['props'].get('city')) if x) for e in bad).most_common(10))
@@ -350,6 +382,11 @@ def performance(events):
 def show(r):
     print(f"Visitors {r['visitors']} ({r['new_visitors']} new) · page loads {r['page_loads']} · views {r['views']}")
     print(f"Players {r['players']} · play time {r['play_hours']} h · per player median {r['play_minutes_median']} min, p90 {r['play_minutes_p90']} min")
+    w = r['who']
+    print(f"Programs: {sum(w['programs'].values())} of {w['page_loads']} page loads name themselves" + (' (' + ', '.join(f'{k} {n}' for k, n in w['programs'].items()) + ')' if w['programs'] else '')
+          + f" · of the rest {w['acted']} had a tap or key, {w['silent']} never did ({w['silent_software']} of those on a software renderer, {w['silent_over_30_s']} on screen over 30 s)")
+    if w['from_assistants']:
+        print('From AI assistants: ' + ', '.join(f'{k} {n}' for k, n in w['from_assistants'].items()))
     print('By day:   ' + ', '.join(f'{d} {n}' for d, n in r['visitors_by_day'].items()))
     print('Views:    ' + ', '.join(f'{k} {n}' for k, n in r['views_by_kind'].items()))
     print('Cities:   ' + ', '.join(f'{k} {n}' for k, n in r['views_by_city'].items()))
@@ -360,10 +397,10 @@ def show(r):
     print('\nService levels')
     for s in r['slo']:
         v = s['value']
-        val = '—' if v is None else (f'{v:.1f} s' if 'Load time' in s['what'] else f'{v:.0f} ms' if '(ms)' in s['what'] else f'{v * 100:.2f}%')
-        tgt = f"{s['target']:.0f} s" if 'Load time' in s['what'] else f"{s['target']:.0f} ms" if '(ms)' in s['what'] else f"{s['target'] * 100:g}%"
+        val = '—' if v is None else (f'{v:.1f} s' if 'Load time' in s['what'] else f'{v:.0f} ms' if '(ms)' in s['what'] else f'{v:.1f} MB' if '(MB)' in s['what'] else f'{v * 100:.2f}%')
+        tgt = f"{s['target']:.0f} s" if 'Load time' in s['what'] else f"{s['target']:.0f} ms" if '(ms)' in s['what'] else f"{s['target']:.0f} MB" if '(MB)' in s['what'] else f"{s['target'] * 100:g}%"
         mark = {True: 'MET ', False: 'MISS', None: '  ··'}[s['met']]
-        print(f"  {mark}  {s['what']:<44} {val:>9}  target {s['op']} {tgt:<6} (n={s['n']})")
+        print(f"  {mark}  {s['what']:<54} {val:>9}  target {s['op']} {tgt:<6} (n={s['n']})")
     if r.get('load_stages'):
         print('\nLoad stages, p75 (s from the view\'s start): fetched · decoded · built · first frame · ready')
         for k, v in r['load_stages'].items():
@@ -417,12 +454,16 @@ def main():
     ap.add_argument('--posthog', action='store_true', help='read the events from PostHog instead (POSTHOG_PERSONAL_API_KEY)')
     ap.add_argument('--days', type=float, default=0)
     ap.add_argument('--json', action='store_true')
+    ap.add_argument('--levels', action='store_true', help='the service levels only, nothing about visitors (for a public log)')
     a = ap.parse_args()
     if not a.log and not a.posthog:
         ap.error('give a log file or --posthog')
     events = read_posthog(a.days or 7) if a.posthog else read(a.log, a.days)
     r = report(events)
-    if a.json:
+    if a.levels:
+        for s in r['slo']:
+            print(f"{ {True: 'MET ', False: 'MISS', None: '  ··'}[s['met']]}  {s['what']}: {'-' if s['value'] is None else round(s['value'], 4)} (target {s['op']} {s['target']}, n={s['n']})")
+    elif a.json:
         print(json.dumps(r, indent=1, default=str))
     else:
         show(r)

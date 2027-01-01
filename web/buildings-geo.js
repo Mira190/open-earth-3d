@@ -147,11 +147,19 @@
   }
 
   // a growable set of packed vertex arrays: byte normals and colours, 16-bit style and storey
-  // data, so a city of a million vertices takes about 45 MB rather than 80
+  // data, so a city of a million vertices takes 44 MB rather than 80. Every attribute is a whole number of four
+  // bytes: Metal reads vertices no other way, so on a Mac or an iPhone an attribute of 1, 3 or 6 bytes is copied
+  // into a second, padded buffer that stays beside the first (ANGLE's VertexArrayMtl; docs/PERFORMANCE.md, "Vertices
+  // in fours"). The building's number and its height's source ride in what would be padding:
+  //   ext.w                  the building, its low 16 bits
+  //   inf.x bits 0-6         kind * 16 + style
+  //         bits 7-9         the height's source (0..3)
+  //         bits 10-15       the building's bits above 16
+  // the shader takes them apart in buildings.js; a script asks bidAt(geometry, i)
   function Buf(cap = 1 << 16) {
     let n = 0;
-    let P = new Float32Array(cap * 3), N = new Int8Array(cap * 3), C = new Uint8Array(cap * 3), F = new Float32Array(cap * 2),
-      I = new Uint16Array(cap * 4), E = new Uint16Array(cap * 3), B = new Float32Array(cap), S = new Uint8Array(cap);
+    let P = new Float32Array(cap * 3), N = new Int8Array(cap * 4), C = new Uint8Array(cap * 4), F = new Float32Array(cap * 2),
+      I = new Uint16Array(cap * 4), E = new Uint16Array(cap * 4);
     // An array made longer or cut to len elements. Where the engine can resize a buffer (ArrayBuffer.transfer) the
     // old one is given up as the new one is made; a copy holds both at once, and at a city's four million
     // vertices that is a few hundred megabytes a phone does not have while it loads (docs/PERFORMANCE.md, "On a phone")
@@ -166,7 +174,7 @@
     const grow = () => {
       cap *= 2;
       const g = (a, k) => fit(a, cap * k);
-      P = g(P, 3); N = g(N, 3); C = g(C, 3); F = g(F, 2); I = g(I, 4); E = g(E, 3); B = g(B, 1); S = g(S, 1);
+      P = g(P, 3); N = g(N, 4); C = g(C, 4); F = g(F, 2); I = g(I, 4); E = g(E, 4);
     };
     const u8 = v => Math.max(0, Math.min(255, Math.round(v * 255))), i8 = v => Math.max(-127, Math.min(127, Math.round(v * 127)));
     return {
@@ -176,20 +184,19 @@
       v(x, y, z, nx, ny, nz, c, fu, fv, i0, i1, i2, i3, e0, e1, e2, bid, src) {
         if (n === cap) grow();
         P[3 * n] = x; P[3 * n + 1] = z; P[3 * n + 2] = -y;
-        N[3 * n] = i8(nx); N[3 * n + 1] = i8(nz); N[3 * n + 2] = i8(-ny);
-        C[3 * n] = u8(Math.sqrt(c.r)); C[3 * n + 1] = u8(Math.sqrt(c.g)); C[3 * n + 2] = u8(Math.sqrt(c.b)); // stored as sqrt: dark colours keep their precision
+        N[4 * n] = i8(nx); N[4 * n + 1] = i8(nz); N[4 * n + 2] = i8(-ny);
+        C[4 * n] = u8(Math.sqrt(c.r)); C[4 * n + 1] = u8(Math.sqrt(c.g)); C[4 * n + 2] = u8(Math.sqrt(c.b)); C[4 * n + 3] = 255; // stored as sqrt: dark colours keep their precision
         F[2 * n] = fu; F[2 * n + 1] = fv;
-        I[4 * n] = i0; I[4 * n + 1] = Math.round(i1 * 100); I[4 * n + 2] = Math.round(i2 * 100); I[4 * n + 3] = Math.round(i3 * 65535);
-        E[3 * n] = Math.round(Math.max(0, Math.min(1, e0)) * 65535); E[3 * n + 1] = e1; E[3 * n + 2] = Math.min(65535, e2);
-        B[n] = bid; S[n] = src;
+        I[4 * n] = i0 + src * 128 + (bid >> 16) * 1024; I[4 * n + 1] = Math.round(i1 * 100); I[4 * n + 2] = Math.round(i2 * 100); I[4 * n + 3] = Math.round(i3 * 65535);
+        E[4 * n] = Math.round(Math.max(0, Math.min(1, e0)) * 65535); E[4 * n + 1] = e1; E[4 * n + 2] = Math.min(65535, e2); E[4 * n + 3] = bid & 65535;
         return n++;
       },
       // the arrays cut to the vertices made, and the index (16-bit where it fits)
       arrays() {
         const sl = (a, k) => fit(a, n * k);
         const index = n > 65535 ? fit(X, ni) : Uint16Array.from(X.subarray(0, ni));
-        const out = { n, position: sl(P, 3), normal: sl(N, 3), color: sl(C, 3), fac: sl(F, 2), inf: sl(I, 4), ext: sl(E, 3), bid: sl(B, 1), srcCode: sl(S, 1), index };
-        P = N = C = F = I = E = B = S = X = null; // (handed over: this set is spent)
+        const out = { n, position: sl(P, 3), normal: sl(N, 4), color: sl(C, 4), fac: sl(F, 2), inf: sl(I, 4), ext: sl(E, 4), index };
+        P = N = C = F = I = E = X = null; // (handed over: this set is spent)
         return out;
       },
     };
@@ -641,7 +648,21 @@
     return [...set];
   }
 
-  const api = { build, colourNames, canopyPosts, POST, STYLES, SI, GRID, LOOK, REGION_GRID, STOREY, STOREY_MAX, PARAPET, ROOF_MAT, CURVED,
+  // the building vertex i of a building mesh belongs to: from its attributes, or from the list kept in their place
+  // where the page has let them go (keepBids)
+  function bidAt(geometry, i) {
+    const kept = geometry.userData.bid;
+    if (kept) return kept[i];
+    const E = geometry.attributes.ext.array, I = geometry.attributes.inf.array;
+    return E[4 * i + 3] + (I[4 * i] >> 10) * 65536;
+  }
+  function keepBids(geometry) {
+    const out = new Uint32Array(geometry.attributes.position.count);
+    for (let i = 0; i < out.length; i++) out[i] = bidAt(geometry, i);
+    geometry.userData.bid = out;
+  }
+
+  const api = { build, bidAt, keepBids, colourNames, canopyPosts, POST, STYLES, SI, GRID, LOOK, REGION_GRID, STOREY, STOREY_MAX, PARAPET, ROOF_MAT, CURVED,
     K_FACADE, K_WALL, K_ROOF, K_DECK, K_TRIM, K_SOFFIT, hash1, guessStyle, inset };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.OEBuildingsGeo = api;

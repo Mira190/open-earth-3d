@@ -18,7 +18,7 @@ const AGREE = +(process.env.AGREE || 0.9);
   await p.waitForFunction(() => window.__game && document.querySelector('#g-loader').hidden, null, { timeout: 900000, polling: 500 });
   const r = await p.evaluate(() => {
     const g = window.__game, nav = g.nav, cells = [];
-    g.world.traverse(o => { if (o.isMesh && o.geometry && o.geometry.attributes.bid && o.geometry.index) cells.push(o); });
+    g.world.traverse(o => { if (o.isMesh && o.geometry && o.name === 'buildings-cell' && o.geometry.index) cells.push(o); });
     const ray = new THREE.Raycaster(), s = g.G.start.at, out = { n: 0, same: 0, both: 0, none: 0, diff: [] };
     ray.far = 300; ray.layers.enableAll(); // (the cells the visibility sweep has put out of view for the camera included)
     for (const [ox, oy] of [[0, 0], [60, 0], [0, 60], [-60, -40]]) {
@@ -27,7 +27,7 @@ const AGREE = +(process.env.AGREE || 0.9);
         const d = new THREE.Vector3(Math.cos(a * Math.PI / 180), pitch, -Math.sin(a * Math.PI / 180)).normalize();
         ray.set(new THREE.Vector3(x, z, -y), d);
         const h = ray.intersectObjects(cells, false).sort((u, v) => u.distance - v.distance)[0];
-        const mesh = h ? h.object.geometry.attributes.bid.getX(h.face.a) : -1;
+        const mesh = h ? OEBuildingsGeo.bidAt(h.object.geometry, h.face.a) : -1;
         const q = nav.col.pick(x, y, z, x + d.x * 300, y - d.z * 300, z + d.y * 300, nav.BUILDING), pick = q ? nav.col.idOf(q.pi) : -1;
         out.n++;
         if (mesh === pick) { out.same++; if (mesh < 0) out.none++; else out.both++; } else if (out.diff.length < 12) out.diff.push({ at: [Math.round(x), Math.round(y)], a, pitch, mesh, pick, dm: h ? +h.distance.toFixed(1) : null, dp: q ? +(q.t * 300).toFixed(1) : null });

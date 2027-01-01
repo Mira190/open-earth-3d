@@ -1045,6 +1045,65 @@ governor stands still at its ceiling under automation, so these are the full-res
 real GPU, Safari, iOS. The owner's own play, read back from PostHog (`fps`, `gpu_ms`, `bound`, `scale` by `site`), is
 the real check.
 
+## A desktop's memory and what a deployment sends (December 2026)
+
+A phone's set had been cut many times over (below); a desktop's had not, because a desktop does not die of it. Shibuya's
+game on the high tier peaked at 1315 MB of GPU memory (968 of textures, 308 of buffers), and an integrated GPU takes
+that from the same memory the browser runs in. None of what follows removes a polygon,
+shortens a distance or draws a picture smaller. The peak while a map opens is as it was; what is held from then on falls.
+
+### Vertices in fours
+
+Metal reads a vertex attribute only at an offset and stride that are multiples of four bytes. ANGLE, which is WebGL in
+every browser on a Mac or an iPhone, converts any other into a second buffer of its own and keeps both. The buildings'
+normals and colours were three bytes, their source one, their corner numbers six. `web/buildings-geo.js` now packs every
+attribute to a multiple of four: the fourth bytes and the spare bits carry the building's number, its style and its
+source, which had arrays of their own.
+
+| | Vertices | Arrays before | Arrays now | Converted again on Metal before | Now |
+|---|---|---|---|---|---|
+| Shibuya | 4,480,854 | 216.7 MB | 212.4 MB | 85.5 MB | 0 |
+| Tokyo | 1,952,996 | 97.6 MB | 95.7 MB | 37.3 MB | 0 |
+| Sydney | 1,105,088 | 53.7 MB | 52.6 MB | 21.1 MB | 0 |
+
+Every vertex and index of the old and new arrays was decoded and compared: no difference. The Metal column is worked out
+from ANGLE's rule (`VertexArrayMtl.mm`, `needConversion`), not read off a Mac. `tools/vertex_align.js play-<city>` watches
+every attribute the page binds and fails when one would be converted.
+
+### A desktop's pictures in blocks
+
+A phone's pictures are encoded as ASTC before the GPU sees them (below). A desktop has the memory to open with, so there
+the map opens as it did, and once the game is in play `OETex.late` (`web/tex.js`) encodes each large opaque picture as
+BC7 in the Worker (`web/bc7.js`), one at a time, and swaps it between two frames. A picture stays as it is when it has
+any alpha, is under 512 x 512, has a side that is not a multiple of four (Direct3D refuses it), or comes out under 42 dB.
+`?tex=raw` turns it off. A software renderer gets none: it unpacks the block at every sample, and drew the same views in
+6.8 s for 1.4 (`?tex=blocks` asks for them all the same, for the check).
+
+| | Textures before | Textures now | Pictures swapped | The worst picture | The same frame, three views | In the Worker (this machine) |
+|---|---|---|---|---|---|---|
+| Shibuya | 705 MB | 422 MB | 33 | 44.9 dB | 59.0, 55.1, 50.7 dB | 48 s |
+| Tokyo | 686 MB | 513 MB | 30 | 46.2 dB | 48.0, 45.4, 46.0 dB | 27 s |
+| Sydney | 516 MB | 385 MB | 23 | 43.1 dB | 53.6, 58.2, 51.5 dB | 25 s |
+
+The frames are the same held instant drawn with the pixels and with the blocks (`tools/tex_late.js`, high tier, 960 x 600).
+`FMT=bc7 tools/astc_check.js` checks the encoder against a real decoder.
+
+### What a deployment sends
+
+`tools/slim.mjs` runs on `web/` just before it is published, on Vercel and on GitHub Pages, never in the repository:
+
+- Scripts and stylesheets lose comments and white space, names kept: the title's scripts go from 111 to 72 KB gzipped,
+  the model's and game's from 1,032 to 643. Shorter names would save 35 KB more, and three.js tells two shader programs apart by the text of their
+  `onBeforeCompile`, so two materials could come to share one by accident.
+- Models are gzipped where it saves a twentieth or more; `web/gltf.js` inflates them. Neither host compresses `.glb`, and
+  meshopt's output is made to be compressed again: the trains go from 2.36 to 0.60 MB, the cars from 3.17 to 1.32, all 141 from 93.9 to 69.2.
+
+Shibuya's game on a desktop, before it can be played: 28.1 to 23.2 MB on the wire, and 8.8 to 5.9 in the half minute after
+(`tools/load_size.js`).
+
+Without a network at build time, or if a step fails, the files go out as written.
+To try a deployment's files: `cp -r web /tmp/slim && node tools/slim.mjs /tmp/slim`, then serve `/tmp/slim`.
+
 ## On a phone: the memory budget (the iPhone "A problem repeatedly occurred")
 
 Shibuya's game, opened on an iPhone in Safari, ended in the full-page "A problem repeatedly occurred": iOS had

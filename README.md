@@ -466,8 +466,8 @@ workflow writes it with the commit and the build time to `web/version.json`, tag
 has no `version.json` and says "Local build". Raise `VERSION` for a new major or minor release.
 
 The same `web/` can also go to Vercel by importing the GitHub repository there: `vercel.json` sets
-everything: no framework, `web` as the output, and a build that writes `version.json` as `0.1.vercel`
-and drops the recorded flyovers under `web/data`, which no page plays since `web/plate.js` replaced
+everything: no framework, `web` as the output, and a build that writes `version.json`, makes the scripts
+and models smaller to send (`tools/slim.mjs`, which the Pages workflow runs too) and drops the recorded flyovers under `web/data`, which no page plays since `web/plate.js` replaced
 them. The city films in `web/films` stay; each is `+faststart`, so it streams from its first bytes.
 Only pushes to main deploy, not the working branches. The Hobby plan's 100 MB limit on CLI uploads is
 why it is a GitHub import and not `vercel deploy`. For a

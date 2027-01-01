@@ -44,7 +44,7 @@
 #   tools/check.sh voice                # what the characters say only (it runs with every target)
 #   tools/check.sh loader               # the loading screen's hand-over only
 #   tools/check.sh telemetry            # the visitor and SLO events, and the game's save, only
-#   tools/check.sh astc                 # the device-side ASTC encoder against a real decoder, only
+#   tools/check.sh astc                 # the device-side ASTC and BC7 encoders against a real decoder, only
 #   tools/check.sh touch                # the game played by touch on a phone's page (tools/touch_check.js), only
 #   tools/check.sh story                # each live map's first story episode played through (tools/story_shot.js)
 #   tools/check.sh gl                   # the map opened as a device with its extras shed opens it: no refused WebGL call
@@ -148,7 +148,8 @@ else
       web/data/*/d/*)   # a phone's district of a map (pipeline/district.py): what a phone loads, so its memory check
         id=${f#web/data/}; id=${id%%/*}; is_in "$id" "$CITIES" && add_city "$id" mem ;;
       pipeline/district.py) shared_change mem ;;
-      web/astc.js|web/astc-worker.js|tools/astc_check.js) astc=1 ;;   # the device-side ASTC encoder, against a real decoder
+      web/astc.js|web/astc-worker.js|web/bc7.js|tools/astc_check.js|tools/tex_late.js) astc=1 ;;   # the device-side encoders, against a real decoder
+      web/tex.js) shared_change; astc=1 ;;
       cities/*/*|web/data/*/*)
         id=${f#web/data/}; id=${id#cities/}; id=${id%%/*}   # the city or reef site: cities/<id>/..., web/data/<id>/...
         if is_in "$id" "$CITIES"; then add_city "$id"; elif is_in "$id" "$REEFS"; then add_reef "$id"; fi ;;
@@ -156,6 +157,7 @@ else
       web/title.js|web/earth.js) title=1; telemetry=1 ;;   # (the title screen's load stages: tools/telemetry_check.js)
       web/title.*|tools/title_*|web/score.js|web/film.*|web/fonts.css) title=1 ;;
       web/telemetry.js|tools/telemetry_*|tools/slo_*) title=1; telemetry=1 ;;   # watches every page, sends nothing
+      web/buildings-geo.js|web/buildings.js|web/streets.js|web/visibility.js) shared_change; gl=1 ;;   # the vertices, laid out in fours (tools/vertex_align.js)
       web/index.html|web/quality.js) shared_change; title=1; loader=1; telemetry=1; gl=1; touch=1 ;;
       web/plate.js|web/city.js|tools/load_check.js) shared_change; loader=1; telemetry=1 ;;
       web/game/game.js) shared_change; loader=1; telemetry=1; gl=1; touch=1 ;;
@@ -322,6 +324,9 @@ run_gl() {   # the map as an ordinary device opens it (issue 485; tools/gl_error
     if START=0.8/0.5 Q=msaa=on WALK=1 timeout 1800 $X node tools/gl_error_probe.js "$c" >"$OUT/gl-$c.log" 2>&1; then
       echo "ok   gl     $c: opened with the extras shed and multisampling on, the ladder walked: WebGL refused no call"
     else echo "FAIL gl     $c: $(grep -o '"call":"[^"]*"' "$OUT/gl-$c.log" | head -2 | cut -c9-160 | paste -sd ';' -)   (see $OUT/gl-$c.log)"; fi
+    # its vertex arrays in fours, as Metal wants them: none converted into a second copy (tools/vertex_align.js)
+    if timeout 900 $X node tools/vertex_align.js "play-$c" >"$OUT/align-$c.log" 2>&1; then echo "ok   gl     $c: $(grep -m1 '^ok' "$OUT/align-$c.log" | cut -c6-140)"
+    else echo "FAIL gl     $c: $(grep -m1 '^FAIL' "$OUT/align-$c.log" | cut -c6-160)   (see $OUT/align-$c.log)"; fi
     # the same map as a GPU with sixteen texture units in a fragment shader (Apple's, most phones'; the software
     # renderer has 32): every program that does not link there is compiled again with less until it does, and no
     # material is left undrawn (tools/sampler_probe.js, glcare.js fit)
@@ -347,6 +352,13 @@ run_astc() {
   if PORT=$PORT env -u DISPLAY timeout 600 node tools/astc_check.js >"$OUT/astc.log" 2>&1; then
     echo "ok   astc   $(grep -c '^ok' "$OUT/astc.log") pictures encoded on the page and decoded by the GPU, none under the floor"
   else echo "FAIL astc   $(grep '^FAIL' "$OUT/astc.log" | head -2 | cut -c6-140 | paste -sd ';' -)   (see $OUT/astc.log)"; fi
+  # a desktop's BC7 blocks (web/bc7.js) the same way, then in a game: the same held frame with the pixels and with the blocks
+  if FMT=bc7 PORT=$PORT env -u DISPLAY timeout 600 node tools/astc_check.js >"$OUT/bc7.log" 2>&1; then
+    echo "ok   bc7    $(grep -c '^ok' "$OUT/bc7.log") pictures encoded on the page and decoded by the GPU, none under the floor"
+  else echo "FAIL bc7    $(grep '^FAIL' "$OUT/bc7.log" | head -2 | cut -c6-140 | paste -sd ';' -)   (see $OUT/bc7.log)"; fi
+  if LOG=1 timeout 900 $X node tools/tex_late.js sydney >"$OUT/tex-late.log" 2>&1; then
+    echo "ok   bc7    $(grep '^ok' "$OUT/tex-late.log" | cut -c6-60)... MB, the same frame"
+  else echo "FAIL bc7    $(grep '^FAIL' "$OUT/tex-late.log" | cut -c6-200)   (see $OUT/tex-late.log)"; fi
 }
 run_title() {
   timeout 1800 node tools/title_check.js "$OUT/title" >"$OUT/title.log" 2>&1

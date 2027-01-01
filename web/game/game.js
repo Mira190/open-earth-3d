@@ -952,8 +952,9 @@ diffuseColor.rgb *= mix(1.0, 0.82 + 0.34 * grain, near * 0.75 * (1.0 - paved * p
     if (old.root.parent) old.root.parent.remove(old.root);
     world.add(rig.root);
     n.rig = rig;
+    if (packed) setTimeout(() => Wd.packLate(), 3000); // (the pictures of one who comes later, once the GPU has them)
   }));
-  let npcBudget = 0;
+  let npcBudget = 0, packed = false;
   function npcStream(dt, cx, cy) { // twice a second: those within NPC_LOAD_M of you
     if ((npcBudget -= dt) > 0) return;
     npcBudget = 0.5;
@@ -5461,6 +5462,7 @@ diffuseColor.rgb *= mix(1.0, 0.82 + 0.34 * grain, near * 0.75 * (1.0 - paved * p
       const people = near().map(npcLoad);
       carsHeld = false;
       lateOn = Promise.all([...people, carsIn(), treesIn()]);
+      lateOn.then(() => setTimeout(() => { packed = true; Wd.packLate(); }, 3000)); // (the large pictures into blocks: world.js)
     } else {
       const breath = () => new Promise(r => setTimeout(r, 250));
       lateOn = (async () => {

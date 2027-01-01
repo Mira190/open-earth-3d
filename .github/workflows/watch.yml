@@ -1,0 +1,31 @@
+# The live site, watched (docs/OBSERVABILITY.md): every six hours that both hosts answer and serve main's latest
+# commit (tools/site_probe.py), and the service levels of the last 7 days (tools/slo_report.py). A failure is
+# this workflow's red run, which GitHub mails to the person who last changed the schedule; it changes nothing and opens nothing.
+# The levels need the repository secret POSTHOG_PERSONAL_API_KEY (a key that can read the project's queries); without
+# it they are skipped. The log is public, so only the levels are printed there, nothing about visitors.
+name: Watch
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  up:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/site_probe.py "$GITHUB_SHA"
+
+  levels:
+    runs-on: ubuntu-latest
+    env:
+      POSTHOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_PERSONAL_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          if [ -z "$POSTHOG_PERSONAL_API_KEY" ]; then echo "No POSTHOG_PERSONAL_API_KEY: the levels are not judged"; exit 0; fi
+          python3 tools/slo_report.py --posthog --days 7 --levels

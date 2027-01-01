@@ -141,6 +141,7 @@ const read = () => { try { return fs.readFileSync(log, 'utf8').trim().split('\n'
     const of = (name, f = () => true) => ev.filter(e => e.event === name && f(e.props));
     must(new Set(ev.map(e => e.vid)).size === 1, 'one visitor id', new Set(ev.map(e => e.vid)).size);
     must(of('view', x => x.view === 'globe').length >= 1, 'globe view');
+    must(ev.every(e => typeof e.props.acted === 'boolean'), 'every event says whether the page has had input of its own');
     must(of('view', x => x.view === 'city' && x.city === city).length === 1, 'city model view');
     must(of('view', x => x.view === 'game' && x.city === city).length === 1, 'game view');
     const lc = of('load', x => x.view === 'city' && x.ok), lg = of('load', x => x.view === 'game' && x.ok);
@@ -215,7 +216,7 @@ const read = () => { try { return fs.readFileSync(log, 'utf8').trim().split('\n'
     let rep = null;
     try { execFileSync('python3', [path.join(__dirname, 'slo_report.py'), log], { stdio: 'inherit' }); } catch (e) { /* a missed level exits 1 */ }
     try { rep = JSON.parse(execFileSync('python3', [path.join(__dirname, 'slo_report.py'), log, '--json']).toString()); } catch (e) { rep = e.stdout ? JSON.parse(e.stdout.toString()) : null; }
-    must(rep && rep.visitors === 1 && rep.players === 1 && rep.slo.length === 9 && rep.tour.ended === 1 && Object.keys(rep.minutes_by_spot).length > 0, 'the SLO report reads the log', rep && `${rep.visitors} visitor, ${rep.play_hours} h`);
+    must(rep && rep.visitors === 1 && rep.players === 1 && rep.slo.length === 10 && rep.tour.ended === 1 && Object.keys(rep.minutes_by_spot).length > 0, 'the SLO report reads the log', rep && `${rep.visitors} visitor, ${rep.play_hours} h`);
     must(rep && rep.load_stages && rep.load_stages['city desktop'] && rep.load_stages['city desktop'].built != null && rep.releases && Object.keys(rep.releases).length, 'the report has the load stages and the releases');
     must(!errors.length, 'no page errors', errors.join(' | '));
     exit = fails.length ? 1 : 0;

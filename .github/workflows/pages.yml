@@ -37,6 +37,9 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           cat web/version.json
 
+      - name: Make the scripts and models smaller to send
+        run: node tools/slim.mjs web || echo 'slim: published as written'
+
       - uses: actions/configure-pages@v5
 
       - uses: actions/upload-pages-artifact@v3

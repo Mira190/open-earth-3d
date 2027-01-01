@@ -144,6 +144,7 @@ thirtieth, and five wrapped functions for one frame in 120.
 | WebGL kept | ≥ 99.5% | page loads with no lost WebGL context |
 | No crash on screen | ≥ 99.5% | 1 − `crash` reports ÷ page loads |
 | Interaction latency | p75 ≤ 200 ms | per page load, the slowest tap or key (Event Timing; none over 40 ms counts as 0); the INP "good" line |
+| Weight of a first game | p75 ≤ 30 MB | what a game brought over the network before it opened (`load.kb`), where under a fifth came from the cache |
 
 The report also lists unique visitors (in total and by day), new visitors, views by kind and city, play
 time (in total, the median and p90 per player, and by city), devices, tiers, referrers, the main load
@@ -152,6 +153,53 @@ failures and the main errors, the load stages (p75 of each by view and device), 
 the scripts behind the worst long frames. It reads the collector's log, or with `--posthog` the last `--days` (7) of events from PostHog
 (`POSTHOG_PERSONAL_API_KEY`, a key with query read access). It exits 1 when a judged level misses its
 target, so it can run on a schedule.
+
+### An error budget, and what to do when it is spent
+
+A level at 99% over 7 days allows one bad load in a hundred. With few visitors a level swings on one person, so nothing is
+judged under 20 samples; read the count before the value. When a level misses:
+
+1. **Release comparison** first: a level that fell with one release is that release's; revert or fix it before new work.
+2. If no release explains it, **Where real devices fail** and the load stages, by device and GPU.
+3. Fixes to the missed level go ahead of new content until it is met again.
+
+## People and programs
+
+From version 6 every event says who is asking, as far as a page can tell:
+
+| Field | What |
+|---|---|
+| `auto` | set when the browser names itself: headless Chrome, a search or AI crawler that runs scripts (`gptbot`, `claudebot`, `perplexitybot`, `googlebot`, ...), an assistant's fetcher |
+| `acted` | whether this page load has had a tap, key or wheel of its own (`isTrusted`), so false on the first events of any visit |
+
+Every figure and level leaves out page loads with `auto`; the report's `Programs` line and the dashboard's **People and
+programs** count them, with the page loads that never had any input (and how many of those ran on a software renderer,
+the usual sign of a program that does not say so) and the people an AI assistant's answer sent here (by `ref`).
+
+What this cannot see:
+
+- Most crawlers run no scripts, so they never reach the telemetry. They are in the host's log only. On Vercel: Observability,
+  Edge Requests, grouped by user agent, by bot name or by ASN. The free plan keeps a day of it and refuses paths.
+- An assistant that drives a person's own browser looks like that person.
+- A browser under WebDriver, or one that asks not to be tracked, sends nothing at all.
+
+In the 24 hours to 02:30 UTC on 27 December 2026 the Vercel host answered 733 requests. 359 were headless Chrome from Amazon's
+network, all within two minutes of a deployment, and the next deployment drew 242 more the same way: most likely Vercel's own
+screenshots of a deployment (inferred from the timing; it documents no user agent for them), so not visitors and not outside
+crawlers. 13 came from curl and a tool, two sessions looked like people, and nothing named itself an AI crawler.
+
+## Up and up to date
+
+A static host can be down, or keep serving an old build, with no error anywhere. `.github/workflows/watch.yml` runs every
+six hours:
+
+- `tools/site_probe.py`: both hosts answer with the site's own page, script and data, and `version.json` names main's latest
+  commit, within an hour of its landing. It asks as `open-earth-3d-probe/1 (+https://github.com/Mira190/open-earth-3d)`, so a
+  log or a firewall rule can tell it from a visitor.
+- `tools/slo_report.py --posthog --days 7 --levels`: the service levels, once the repository has the secret
+  `POSTHOG_PERSONAL_API_KEY`. The log is public, so it prints the levels and nothing about visitors.
+
+A failure is a red run, which GitHub mails to the workflow's author. Nothing is opened or changed.
 
 ## Privacy
 
@@ -201,7 +249,7 @@ project and keeps it up to date. It finds the dashboard and each insight by name
 after changing a query. Run it with `POSTHOG_PERSONAL_API_KEY` set to a personal key that has insight and
 dashboard write access; `--check` runs each query and changes nothing. The dashboard has:
 
-- **SLO scorecard** (the last 7 days): each of the nine levels with its value, number of samples and
+- **SLO scorecard** (the last 7 days): each of the ten levels with its value, number of samples and
   MET / MISS. A level is judged once it has 20 samples.
 - **Visitors and play time** (the last 30 days): visitors, new visitors, page loads, views, players,
   play hours, and play minutes per player (median and p90).

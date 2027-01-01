@@ -8,6 +8,7 @@
 //   - It decodes in two workers (MeshoptDecoder.useWorkers), off the main thread.
 //   - A download that fails (a phone dropping a request between cells, a server hiccup) is tried
 //     again twice, after 0.8 s and 2.4 s, before the loader gives up on it.
+//   - A deployment sends most models gzipped (tools/slim.mjs): one that starts with gzip's two bytes is inflated first.
 import { GLTFLoader as GLTFLoaderBase } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder as WasmDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
@@ -39,5 +40,11 @@ export class GLTFLoader extends GLTFLoaderBase {
       else console.error(err);
     });
     attempt();
+  }
+  parse(data, path, onLoad, onError) {
+    const u = data instanceof ArrayBuffer && data.byteLength > 2 ? new Uint8Array(data, 0, 2) : null;
+    if (!u || u[0] !== 0x1f || u[1] !== 0x8b) return super.parse(data, path, onLoad, onError);
+    new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+      .then(b => super.parse(b, path, onLoad, onError)).catch(e => { if (onError) onError(e); else console.error(e); });
   }
 }
