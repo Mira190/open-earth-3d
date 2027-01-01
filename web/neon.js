@@ -168,14 +168,19 @@ window.OENeon = (function () {
     }
     const look = new THREE.Vector3(), tmp = new THREE.Color();
     let last = -1;
+    // (every sheet as soon as it is in, one a frame, not when a light first goes to it: by then a desktop may hold the
+    // picture as blocks, which nothing here can read: tex.js late)
+    const cold = [...new Set(screens.map(s => s.entry))];
+    const readable = img => img && img.width > 0 && img.complete !== false && (img instanceof HTMLImageElement || img instanceof HTMLCanvasElement || (typeof ImageBitmap === 'function' && img instanceof ImageBitmap));
+    function warm() {
+      const i = cold.findIndex(e => means.has(e.m) || readable(e.mat.map && e.mat.map.image));
+      if (i < 0) return;
+      const [e] = cold.splice(i, 1);
+      if (!means.has(e.m)) means.set(e.m, cellMeans(e.m, e.mat.map.image));
+    }
     function colourOf(s, t, hour, night) {
-      const m = s.entry.m, mat = s.entry.mat;
-      let cm = means.get(m);
-      if (!cm) {
-        const img = mat.map && mat.map.image;
-        if (!img || !(img.width > 0) || img.complete === false) return null;
-        means.set(m, cm = cellMeans(m, img));
-      }
+      const m = s.entry.m, cm = means.get(m);
+      if (!cm) return null;
       const F = m.frames || 1, D = (m.frame_s || 4) * F, tt = t + s.phase, k = Math.floor(tt / D);
       let clip = scrClip(s.mask, ((k % s.clips) + s.clips) % s.clips), ct = tt / D - k;
       const [sc, sp, sl] = m.sync || [-1, 1e9, 0], st = ((t % sp) + sp) % sp;
@@ -193,6 +198,7 @@ window.OENeon = (function () {
         const t = info.clock.t.value, hour = info.clock.hour.value, night = info.night.value;
         for (const L of cards) L.intensity = L.userData.k * night;
         if (last < 0) last = t;
+        if (cold.length) warm();
         const cp = camera.position;
         for (const s of screens) s.score = cp.distanceTo(s.c) / Math.sqrt(s.area);
         const want = screens.filter(s => s.n.dot(look.copy(cp).sub(s.c)) > -0.3 * cp.distanceTo(s.c) || cp.distanceTo(s.c) < 30)

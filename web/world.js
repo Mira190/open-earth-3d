@@ -687,6 +687,7 @@ vec3 steepRock(vec3 c, float k) {
       im.src = 'data:image/avif;base64,AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAHgAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAAQAAAAEAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAJm1kYXQSAAoIGAAGiAhoNCAyEBlHh4Yhh5555oAAAJBAzeg='; // a 1 x 1 AVIF
     }));
   }
+  const FAR_AT_ONCE = 3;
   function groundPictures(scene, dir, { at = null, near = 1000 } = {}) {
     const tiles = scene.ground || [];
     const load = t => avif().then(ok => new Promise(res => {
@@ -702,7 +703,15 @@ vec3 steepRock(vec3 c, float k) {
     const later = new Promise(r => { release = r; });
     const order = tiles.map((t, i) => i).sort((a, b) => dist(tiles[a]) - dist(tiles[b]));
     const out = new Array(tiles.length);
-    for (const i of order) out[i] = first[i] ? load(tiles[i]) : later.then(() => load(tiles[i]));
+    // (the far ones three at a time, nearest first: a dozen at once shared the line with the people and the cars the
+    // player is standing among, and came in, were decoded and were sent to the GPU in the same few frames)
+    const far = order.filter(i => !first[i]), got = {};
+    for (const i of order) out[i] = first[i] ? load(tiles[i]) : new Promise(r => { got[i] = r; });
+    later.then(() => {
+      let k = 0;
+      const next = () => { if (k >= far.length) return; const i = far[k++]; load(tiles[i]).then(im => { got[i](im); next(); }); };
+      for (let n = 0; n < FAR_AT_ONCE; n++) next();
+    });
     // again(i): tile i's picture once more (from the browser's cache), where a phone has let it go; forget(i): let go
     return { tiles: out, first, overview: scene.ground_lo ? load(scene.ground_lo) : null, release, all: () => Promise.all(out),
       again: i => load(tiles[i]), forget: i => { out[i] = Promise.resolve(null); } };
@@ -1326,6 +1335,7 @@ totalEmissiveRadiance += diffuseColor.rgb * streetLight(transpose(mat3(viewMatri
     const lo = scene.ground_lo, loTex = pics.overview && photoTex(null), loParts = [];
     // (in blocks on a phone: the overview first, then its parts, which are clones of it and take the same blocks)
     if (loTex) pics.overview.then(img => { if (img) { loTex.image = img; loTex.needsUpdate = true; if (ASTC) { OETex.pack(loTex); loParts.forEach(t => OETex.pack(t)); } } });
+    let sending = Promise.resolve();
     const shown = []; // (every tile's own picture on screen: pics.shown, which the film and still tools wait for)
     // the overview's part under a tile (one image on the GPU for them all)
     const loPart = t => {
@@ -1360,9 +1370,10 @@ totalEmissiveRadiance += diffuseColor.rgb * streetLight(transpose(mat3(viewMatri
         if (stream) { stream.img[i] = img; stream.lo[i] = tex; if (stream.at) groundKeep(...stream.at, true); return; }
         if (pics.first[i]) { tex.image = img; tex.needsUpdate = true; return; }
         // a far tile, after the game opened: sent to the GPU between frames, then swapped in
+        // (one a turn: 6 MB each, with its mipmaps, or a quarter of that in blocks)
         const own = photoTex(img);
-        await idle();
-        try { renderer.initTexture(own); } catch (e) { /* sent on its first draw */ }
+        if (game && !LEAN && window.OETex && OETex.fresh) await OETex.fresh(renderer, own);
+        await (sending = sending.then(idle).then(() => { try { renderer.initTexture(own); } catch (e) { /* sent on its first draw */ } }));
         m.material.map = own;
       }));
       m.material.onBeforeCompile = gradePhoto;

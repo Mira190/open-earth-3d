@@ -14,6 +14,7 @@
 //   OETex.settled()            a promise: nothing left encoding
 //   OETex.late(renderer, root, canvases)   a desktop's: the large opaque colour pictures under root that the GPU already
 //                              holds as pixels, encoded as BC7 one at a time behind the play and swapped (below)
+//   OETex.fresh(renderer, tex) a desktop's: one that comes once the map is open, as BC7 before it is first sent
 //   OETex.stats                { packed, kept, texels, bytes, ms, worst } for the tools and the telemetry
 //
 // Only colour is packed (a material's map and emissiveMap): normals and the packed roughness, metalness and occlusion
@@ -134,10 +135,47 @@
   // no tile lies); the canvas goes once its blocks are in
   const LATE_FLOOR = 42, LATE_TEXELS = 512 * 512, seen = new WeakSet();
   let lateRun = Promise.resolve();
-  function late(renderer, root, canvases = [], alive = () => true) {
+  function desktop(renderer) {
     const ask = new URLSearchParams(location.search).get('tex');
-    if (stats.on || ask === 'raw' || (ask !== 'blocks' && window.OEQuality && OEQuality.probe().software) || !renderer.extensions.has('EXT_texture_compression_bptc')
-      || typeof OffscreenCanvas !== 'function' || typeof createImageBitmap !== 'function' || typeof Worker !== 'function') return lateRun;
+    return !(stats.on || ask === 'raw' || (ask !== 'blocks' && window.OEQuality && OEQuality.probe().software) || !renderer.extensions.has('EXT_texture_compression_bptc')
+      || typeof OffscreenCanvas !== 'function' || typeof createImageBitmap !== 'function' || typeof Worker !== 'function');
+  }
+  const mipped = t => t.generateMipmaps !== false && t.minFilter !== THREE.NearestFilter && t.minFilter !== THREE.LinearFilter;
+  const counted = (t, img, r, t0) => {
+    stats.packed++; stats.texels += r.width * r.height; stats.bytes += r.levels.reduce((s, l) => s + l.data.byteLength, 0); stats.ms += performance.now() - t0;
+    if (r.db < stats.worst) stats.worst = r.db;
+    note(t, img, r, false);
+  };
+  // a large opaque picture that comes once the map is open and that no material wears yet: blocks before the
+  // GPU ever holds its pixels, so that it does not add them to what the map opened with. Resolves once tex can be sent
+  async function fresh(renderer, tex) {
+    const img = tex.image, bitmap = typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap, t0 = performance.now();
+    const w = img && (img.naturalWidth || (bitmap && img.width)), h = img && (img.naturalHeight || (bitmap && img.height));
+    if (!desktop(renderer) || !w || tex.isCompressedTexture || renderer.properties.get(tex).__webglTexture || w * h < LATE_TEXELS || w % 4 || h % 4 || Math.max(w, h) > renderer.capabilities.maxTextureSize) return false;
+    try {
+      const bm = await createImageBitmap(img, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+      const r = await post({ bitmap: bm, max, flipY: !bitmap && !!tex.flipY, srgb: tex.colorSpace === THREE.SRGBColorSpace, mips: mipped(tex), floor: LATE_FLOOR, alphaFloor: 99, bc7: true }, [bm]);
+      if (r.keep) { if (r.bitmap) r.bitmap.close(); stats.kept++; note(tex, img, r, true); seen.add(tex.source); return false; }
+      counted(tex, img, r, t0);
+      wear(tex, r, THREE.RGBA_BPTC_Format);
+      if (bitmap) img.close();
+      return true;
+    } catch (e) { console.warn('tex: left as it was,', e && e.message || e); return false; }
+  }
+  // (and every such picture of a model that has just come: each worn by one texture, in a colour slot and no other)
+  function freshObject(renderer, root) {
+    if (!desktop(renderer)) return Promise.resolve();
+    const colour = new Map(), other = new Set();
+    root.traverse(o => {
+      for (const m of [].concat(o.material || [])) if (m) {
+        for (const k of KEYS) if (m[k]) colour.set(m[k].source, colour.has(m[k].source) && colour.get(m[k].source) !== m[k] ? null : m[k]);
+        for (const k of OTHER) if (m[k]) other.add(m[k].source);
+      }
+    });
+    return Promise.all([...colour].filter(([src, t]) => t && !other.has(src)).map(([, t]) => fresh(renderer, t)));
+  }
+  function late(renderer, root, canvases = [], alive = () => true) {
+    if (!desktop(renderer)) return lateRun;
     return (lateRun = lateRun.then(async () => {
       if (!alive()) return;
       const colour = new Map(), other = new Set(), props = renderer.properties;
@@ -168,20 +206,18 @@
           const bm = await createImageBitmap(img, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
           // (an ImageBitmap was sent as it lies, whatever flipY says)
           const r = await post({ bitmap: bm, max, flipY: !bitmap && !!t.flipY, srgb: t.colorSpace === THREE.SRGBColorSpace,
-            mips: t.generateMipmaps !== false && t.minFilter !== THREE.NearestFilter && t.minFilter !== THREE.LinearFilter, floor: LATE_FLOOR, alphaFloor: 99, bc7: true, rgb: canvas }, [bm]);
+            mips: mipped(t), floor: LATE_FLOOR, alphaFloor: 99, bc7: true, rgb: canvas }, [bm]);
           if (r.keep) { if (r.bitmap) r.bitmap.close(); stats.kept++; note(t, img, r, true); continue; }
           await new Promise(ok => requestAnimationFrame(ok));
           if (!alive() || src.data !== img || src.version !== v0) continue; // (another picture has taken its place meanwhile)
           for (const q of set) { wear(q, r, THREE.RGBA_BPTC_Format); q.isCanvasTexture = false; }
           for (const q of set) if (props.get(q).__webglTexture) renderer.initTexture(q); // (the pixels go as the last that wore them takes the blocks)
           if (canvas) img.width = img.height = 0; else if (bitmap) img.close();
-          stats.packed++; stats.texels += r.width * r.height; stats.bytes += r.levels.reduce((s, l) => s + l.data.byteLength, 0); stats.ms += performance.now() - t0;
-          if (r.db < stats.worst) stats.worst = r.db;
-          note(t, img, r, false);
+          counted(t, img, r, t0);
         } catch (e) { console.warn('tex: left as it was,', e && e.message || e); }
       }
     }).catch(e => console.warn('tex: late,', e && e.message || e)));
   }
 
-  window.OETex = { on, late, pack, packObject, gltf, settled, stats };
+  window.OETex = { on, late, fresh, freshObject, pack, packObject, gltf, settled, stats };
 })();
