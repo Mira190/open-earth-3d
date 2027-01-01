@@ -163,6 +163,7 @@ else
       web/game/game.js) shared_change; loader=1; telemetry=1; gl=1; touch=1 ;;
       web/game/hud.js) shared_change; touch=1 ;;
       tools/touch_check.js) touch=1 ;;   # the game by touch, on a phone's page
+      tools/version_urls.mjs|vercel.json) voice=1 ;;   # a deployment's addresses, in the static checks
       tools/governor_unit.js) voice=1 ;;   # the governor's modelled devices, in the static checks
       web/world.js|web/glcare.js|web/mirror.js|web/water.js|web/surface.js|web/lens.js|web/game/atmosphere.js|web/game/ao.js|web/game/weather.js) shared_change; gl=1 ;;   # what draws into a target of its own: the passes a device's governor turns on and off
       tools/gl_error_probe.js|tools/sampler_probe.js) gl=1 ;;
@@ -396,6 +397,10 @@ EOF
   # fact, its places inside the map, its events sourced, and web/data/<id>/life.json built from it as it is now
   if python3 pipeline/life.py --check >"$OUT/life.log" 2>&1; then echo "ok   life   $(ls cities/*/life.json | wc -l) maps' daily life checked and built"
   else echo "FAIL life   $(grep -v '^FAIL' "$OUT/life.log" | head -2 | cut -c1-140 | paste -sd ';' -)   (see $OUT/life.log)"; fi
+  # the versions a deployment puts in its addresses (tools/version_urls.mjs, on web/ as it is, nothing written): every
+  # folder, script and worker the page names takes one. A second.
+  if node tools/version_urls.mjs web --dry >"$OUT/versions.log" 2>&1; then echo "ok   versions  $(tail -1 "$OUT/versions.log" | cut -d: -f2-)"
+  else echo "FAIL versions  $(grep Error "$OUT/versions.log" | head -1 | cut -c1-160)   (see $OUT/versions.log)"; fi
   # what a ride costs (web/game/fares.js): the rules on trips with known answers, and each live map's table priced
   # between every pair of its stops. A second.
   if node tools/fares_check.js >"$OUT/fares.log" 2>&1; then tail -1 "$OUT/fares.log"

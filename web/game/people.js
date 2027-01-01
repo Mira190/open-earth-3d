@@ -1031,9 +1031,25 @@ transformed = crowdPose(transformed, false);`);
     // a loaded cast member of rn's sex, to stand in until rn itself comes (begin, above)
     // (any of those loaded, by the walker's own number: the first loaded for everyone was a crossing of one man)
     const realStandIn = (rn, i) => { const l = bySex[lib.npcs[rn].sex].filter(n => lib.tpl[n]); return l.length ? l[(Math.imul(i + 3, 2246822519) >>> 17) % l.length] : null; };
-    // load a few of the cast up front so the first near people are real, nearest the camera first as they stream
-    // (and then the rest of it, a dozen at most: a walker whose character has not come is someone else's double until it does)
-    if (cast.length) { bySex.f.slice(0, 2).concat(bySex.m.slice(0, 2)).forEach(n => lib.require(n)); cast.forEach(n => lib.require(n)); }
+    // a few of the cast up front, so the first near people are real; the rest (a third of a megabyte each, ten of them in
+    // Shibuya) once the game can be played, three at a time, those the walkers near you are waiting for first (castIn, which
+    // the game calls: game.js afterPlayable). Until then such a walker is a cast member that has come (realStandIn)
+    const CAST_FIRST = 3, CAST_AT_ONCE = 3, asked = {};
+    const firstCast = bySex.f.slice(0, CAST_FIRST).concat(bySex.m.slice(0, CAST_FIRST));
+    let castP = null;
+    firstCast.forEach(n => lib.require(n).catch(() => {}));
+    const castIn = (atOnce = CAST_AT_ONCE, between = null) => castP || (castP = (() => {
+      const left = new Set(cast.filter(n => !firstCast.includes(n)));
+      const line = async () => {
+        while (left.size) {
+          const n = [...left].sort((a, b) => (asked[b] || 0) - (asked[a] || 0))[0];
+          left.delete(n);
+          await lib.require(n).catch(e => console.warn(`${n} unavailable:`, e));
+          if (between) await between();
+        }
+      };
+      return Promise.all(Array.from({ length: atOnce }, line));
+    })());
     const realOf = (() => {
       if (!cast.length) return () => null;
       return (i, look) => {
@@ -1175,8 +1191,8 @@ transformed = crowdPose(transformed, false);`);
         // a real near person whose character is still streaming stands in as a loaded cast member of the same sex,
         // not the far crowd's doll: at the hero spawn a dense crowd reads as real at once, and swaps to its own
         // character when it comes (begin() runs again as the player moves)
-        if (rn && !lib.tpl[name]) { lib.require(name); const si = realStandIn(rn, i); if (si) { look = Object.assign({}, p.look, { character: si, pattern: null, scale: realScale(si, p.look) }); name = si; } }
-        if (!lib.tpl[name]) { lib.require(name); continue; }
+        if (rn && !lib.tpl[name]) { asked[name] = (asked[name] || 0) + 1; const si = realStandIn(rn, i); if (si) { look = Object.assign({}, p.look, { character: si, pattern: null, scale: realScale(si, p.look) }); name = si; } }
+        if (!lib.tpl[name]) { if (!rn) lib.require(name); continue; }
         const r = (free[name] && free[name].pop()) || person(lib, Object.assign({}, look));
         r.setLook(Object.assign({ pattern: null, pattern2: null, acc: null }, look));
         if (rn) r.dress(p.dress);
@@ -1256,7 +1272,7 @@ transformed = crowdPose(transformed, false);`);
       umbOn = on;
       for (const c of UMB_KEYS) { const m = umbMesh(c); m.visible = on; if (!on) m.count = 0; }
     }
-    return { begin, place, hide, end, setRain, meshes, active, umbrellas: umbMeshes };
+    return { begin, place, hide, end, setRain, castIn, meshes, active, umbrellas: umbMeshes };
   }
 
   return { load, person, randomLook, pickCharacter, crowdRenderer, colours, setStyle, setLight, uncovered };

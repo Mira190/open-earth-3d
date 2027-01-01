@@ -5,7 +5,14 @@
   "buildCommand": "bash tools/vercel_build.sh",
   "outputDirectory": "web",
   "ignoreCommand": "[ \"$VERCEL_GIT_COMMIT_REF\" != \"main\" ]",
+  "rewrites": [
+    { "source": "/(data|assets)/([a-z0-9_-]+)~([0-9a-f]+)/(.*)", "destination": "/$1/$2/$4" },
+    { "source": "/(vendor|plates)~([0-9a-f]+)/(.*)", "destination": "/$1/$3" }
+  ],
   "headers": [
-    { "source": "/(data|assets|vendor|films)/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=3600, stale-while-revalidate=86400" }] }
+    { "source": "/(data|assets|vendor|films)/([^~]*)", "missing": [{ "type": "query", "key": "v" }], "headers": [{ "key": "Cache-Control", "value": "public, max-age=3600, stale-while-revalidate=86400" }] },
+    { "source": "/(data|assets)/([a-z0-9_-]+)~([0-9a-f]+)/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
+    { "source": "/(vendor|plates)~([0-9a-f]+)/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
+    { "source": "/(.*\\.(?:js|css|json))", "has": [{ "type": "query", "key": "v" }], "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] }
   ]
 }

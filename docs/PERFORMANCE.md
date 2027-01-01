@@ -1104,6 +1104,51 @@ Shibuya's game on a desktop, before it can be played: 28.1 to 23.2 MB on the wir
 Without a network at build time, or if a step fails, the files go out as written.
 To try a deployment's files: `cp -r web /tmp/slim && node tools/slim.mjs /tmp/slim`, then serve `/tmp/slim`.
 
+### What a browser keeps
+
+Scripts were asked about on every visit, and data, models and pictures after an hour (and used stale for a day more, so
+a visitor could run a new script on the day before's data). `tools/version_urls.mjs`, run by Vercel's build after
+`slim.mjs`, puts a version in every address the page makes: a folder's is a hash of all in it (`data/shibuya~<hash>/`),
+a script's, a stylesheet's or a list's a hash of its text and of what it starts (`game/game.js?v=<hash>`). `vercel.json`
+lets a browser keep those for a year, and its rewrites drop the `~<hash>`, so the files stay where they are and a page
+opened before a deployment still finds them. `index.html` has no version and is asked about every time.
+
+| Shibuya's game, opened again a day later | Requests | Downloaded | Open after (this machine) |
+|---|---|---|---|
+| Before | 210, all "not changed" | 0 MB | 27.1 s |
+| Now | 1 | 0 MB | 24.7 s |
+
+The times are one run each and move by a second or two. `tools/keep_check.js` measures it on a copy, served by `vercel.json`'s own rules with 40 ms an answer, and fails on an
+address that is not found or a file fetched under two. `tools/check.sh static` runs `version_urls.mjs --dry`, which fails
+when a script names a folder in a way it does not know. A change to one file of a city's folder is that whole folder
+again. GitHub Pages has neither rewrites nor headers: it goes out without versions, ten minutes for every file, as before.
+`films/` and `reef/` keep the hour. A page left open over a deployment may keep a new file under an old address; only a
+roll-back to exactly that older text would read it.
+
+### What comes in threes
+
+The far ground tiles, the rest of the crowd's cast and the people to talk to used to be asked for all at once. Three at a
+time now, the nearest (or the most waited for) first: the tiles once the game can be played (`world.js` `groundPictures`),
+six of the cast behind the loader and the other ten after it (`people.js` `castIn`), where all sixteen shared the line
+with the city. Until a walker's own character comes they are drawn as one that has, as before. Shibuya's game needs
+174 files and 20.2 MB before it can be played, not 184 and 23.2; at 8 Mbps the data is in 2.6 s sooner. The time to
+play did not change on this machine, which spends it building and compiling.
+
+### The peak while a desktop opens
+
+Measured again on the opening alone (high tier, 1440 x 900, no rain or helicopter yet; the 1,315 MB above counts those):
+1,071 MB, 705 of textures, 298 of buffers and 67 of render buffers, reached some ten seconds after the game can be played.
+
+| | Peak | The game can be played |
+|---|---|---|
+| Pixels first, blocks later (December 2026) | 1,071 MB | 24.6 s |
+| What comes after the opening in blocks from the start (now) | 1,034 MB | the same |
+| Every large picture in blocks before it is sent (tried, not adopted) | 905 MB | 30.3 s |
+
+So `OETex.fresh` encodes the far tiles and the late characters before the GPU has held their pixels: nobody waits for
+them. Doing it to all is 13 % less at the peak for a quarter more of a wait, and the wait is every visitor's while the peak
+harms few. The times are a software renderer's, four cores; a real GPU opens sooner and the encoding costs it the same.
+
 ## On a phone: the memory budget (the iPhone "A problem repeatedly occurred")
 
 Shibuya's game, opened on an iPhone in Safari, ended in the full-page "A problem repeatedly occurred": iOS had

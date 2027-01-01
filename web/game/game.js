@@ -958,16 +958,21 @@ diffuseColor.rgb *= mix(1.0, 0.82 + 0.34 * grain, near * 0.75 * (1.0 - paved * p
   function npcStream(dt, cx, cy) { // twice a second: those within NPC_LOAD_M of you
     if ((npcBudget -= dt) > 0) return;
     npcBudget = 0.5;
-    if (QC.lean) { // a phone: one at a time, the nearest first (each is pictures decoded, resized and sent: see afterPlayable)
-      if (npcBusy) return;
+    // the nearest first, three at a time, and on a phone one (each is pictures decoded, resized and sent: see
+    // afterPlayable, which starts it: none while the loader is up, when they would share the line with the city)
+    if (!lateOn) return;
+    while (npcBusy < (QC.lean ? 1 : AT_ONCE)) {
       let best = null, bd = NPC_LOAD_M;
       for (const n of npcs) if (n.rig.pending && !n.loading) { const d = Math.hypot(n.x - cx, n.y - cy); if (d < bd) { bd = d; best = n; } }
-      if (best) { npcBusy = true; npcLoad(best).then(() => { npcBusy = false; }); }
-      return;
+      if (!best) return;
+      npcBusy++;
+      npcLoad(best).then(() => { npcBusy--; });
     }
-    for (const n of npcs) if (n.rig.pending && !n.loading && Math.hypot(n.x - cx, n.y - cy) < NPC_LOAD_M) npcLoad(n);
   }
-  let npcBusy = false;
+  const AT_ONCE = 3;
+  let npcBusy = 0;
+  // fn on each of a list, n of them at a time, in its order
+  const inTurn = (list, n, fn) => { let k = 0; const line = async () => { while (k < list.length) await fn(list[k++]); }; return Promise.all(Array.from({ length: n }, line)); };
   const npcsReady = () => Promise.all(npcs.map(npcLoad)); // every NPC in place (for the tools that look at them)
 
   // ------------------------------------------------------------ vehicles
@@ -5424,7 +5429,7 @@ diffuseColor.rgb *= mix(1.0, 0.82 + 0.34 * grain, near * 0.75 * (1.0 - paved * p
   };
   Promise.all([OEPlate.finish($('#g-loader')), warm.then(() => drawn).then(() => { warmRain(); })]).then(([flew]) => {
     if (flew) fromFlyover();
-    if (lib) { lib.warm = warmFor; if (lib.warmPalette) lib.warmPalette(); } // the characters that come from now on are warmed before they are shown (people.js)
+    if (lib) { lib.warm = obj => (OETex.freshObject && !QC.lean ? OETex.freshObject(renderer, obj) : Promise.resolve()).then(() => warmFor(obj)); if (lib.warmPalette) lib.warmPalette(); } // the characters that come from now on are warmed before they are shown (people.js)
     setTimeout(afterPlayable, reduced ? 0 : 700); // (once the loader has faded)
     preTitle = false;
     $('#g-title').hidden = false;
@@ -5459,14 +5464,17 @@ diffuseColor.rgb *= mix(1.0, 0.82 + 0.34 * grain, near * 0.75 * (1.0 - paved * p
     const pictures = () => { if (Wd.groundPictures) Wd.groundPictures.release(); }; // the aerial tiles further out (world.js groundPictures)
     if (!QC.lean) {
       pictures();
-      const people = near().map(npcLoad);
       carsHeld = false;
-      lateOn = Promise.all([...people, carsIn(), treesIn()]);
+      // (in threes, the nearest first; the rest of the crowd's cast beside them, which nothing waits for: each is sent a
+      // picture a frame, and the walkers who will wear it are drawn as someone else until then)
+      lateOn = Promise.all([inTurn(near(), AT_ONCE, npcLoad), carsIn(), treesIn()]);
+      if (crowdDraw && crowdDraw.castIn) crowdDraw.castIn();
       lateOn.then(() => setTimeout(() => { packed = true; Wd.packLate(); }, 3000)); // (the large pictures into blocks: world.js)
     } else {
       const breath = () => new Promise(r => setTimeout(r, 250));
       lateOn = (async () => {
         loadStep('late people');
+        if (crowdDraw && crowdDraw.castIn) await crowdDraw.castIn(1, breath);
         for (const n of near()) { await npcLoad(n); await breath(); }
         loadStep('late cars');
         carsHeld = false;

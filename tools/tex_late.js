@@ -57,14 +57,27 @@ const MIN = +(process.env.MIN_DB || 45);
     await pack();
     const secs = (performance.now() - t0) / 1000, mb1 = sum(); console.log('late: packed'); shoot(); const t2 = performance.now(), B = shoot(), msB = performance.now() - t2;
     const db = (x, y) => { let e = 0, m = 0; for (let i = 0; i < x.length; i++) { const d = Math.abs(x[i] - y[i]); e += d * d; if (d > m) m = d; } return [e ? +(10 * Math.log10(65025 / (e / x.length))).toFixed(1) : 99, m]; };
+    // the screens' programmes are read from their pictures (neon.js), which must have happened before the pixels went:
+    // a camera in front of each in turn
+    let lit = null;
+    if (g.neon && g.neon.screens.length) {
+      const seen = new Set(), n = new THREE.Vector3();
+      for (const s of g.neon.screens) {
+        n.copy(s.c).addScaledVector(s.n, 20);
+        for (let i = 0; i < 3; i++) g.neon.update({ position: n }, 5);
+        for (const L of g.neon.lights) if (L.userData.screen && L.color.r + L.color.g + L.color.b > 0) seen.add(L.userData.screen);
+      }
+      lit = [seen.size, g.neon.screens.length];
+    }
     const img = px => { const c = document.createElement('canvas'); c.width = W; c.height = H; const q = c.getContext('2d'), im = q.createImageData(W, H); for (let y = 0; y < H; y++) im.data.set(px.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4); for (let i = 3; i < im.data.length; i += 4) im.data[i] = 255; q.putImageData(im, 0, 0); return c.toDataURL('image/png'); };
     console.log(`late: the three views drawn in ${msA.toFixed(0)} ms with the pixels, ${msB.toFixed(0)} with the blocks (a software renderer's time)`);
-    return { mb0, mb1, secs, gl: gl.getError(), noise: A0.map((x, i) => db(x, A[i])), pairs: A.map((x, i) => db(x, B[i])), shots: A.map((x, i) => [img(x), img(B[i])]), stats: { packed: OETex.stats.packed, kept: OETex.stats.kept, worst: OETex.stats.worst, log: OETex.stats.log } };
+    return { lit, mb0, mb1, secs, gl: gl.getError(), noise: A0.map((x, i) => db(x, A[i])), pairs: A.map((x, i) => db(x, B[i])), shots: A.map((x, i) => [img(x), img(B[i])]), stats: { packed: OETex.stats.packed, kept: OETex.stats.kept, worst: OETex.stats.worst, log: OETex.stats.log } };
   });
   if (process.env.SHOTS) { fs.mkdirSync(process.env.SHOTS, { recursive: true }); r.shots.forEach((q, i) => q.forEach((u, k) => fs.writeFileSync(`${process.env.SHOTS}/${city}-${i}-${k ? 'blocks' : 'pixels'}.png`, Buffer.from(u.split(',')[1], 'base64')))); }
-  const ok = !errors.length && !r.gl && r.mb1 < r.mb0 && r.pairs.every(q => q[0] >= MIN);
+  const ok = !errors.length && (!r.lit || r.lit[0] > 0) && !r.gl && r.mb1 < r.mb0 && r.pairs.every(q => q[0] >= MIN);
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${city}: textures ${r.mb0.toFixed(0)} -> ${r.mb1.toFixed(0)} MB, ${r.stats.packed} packed (worst ${(+r.stats.worst).toFixed(1)} dB), ${r.stats.kept} kept, ${r.secs.toFixed(0)} s in the Worker; the same frame: ${r.pairs.map(q => `${q[0]} dB, at most ${q[1]} of 255`).join('; ')} (the same frame twice: ${r.noise.map(q => q[0]).join(', ')} dB)${r.gl ? `; GL error ${r.gl}` : ''}`);
   if (process.env.LOG) for (const l of r.stats.log) console.log('    ', JSON.stringify(l));
+  if (r.lit) console.log(`     the big screens light the street still: ${r.lit[0]} of ${r.lit[1]}`);
   for (const e of [...new Set(errors)].slice(0, 8)) console.log('     error:', e);
   await b.close();
   process.exit(ok ? 0 : 1);
